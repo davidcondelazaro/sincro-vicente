@@ -176,6 +176,12 @@ Revisado → Procesado → Enviado.
   La web de TDN solo funciona en http y la primera carga tarda casi un minuto en blanco.
   David prefiere esperar a que MHD lo corrija antes de tocar nada en nuestro lado
   (alternativa: tomar el número de `REFERENCIA` del enlace).
+  **23-11-2026:** MHD lo ha corregido a medias. `arr_seguimiento_info` y
+  `arr_tracking_info_manual` traen ya el número con el cero, pero `arr_tracking_info_erp`
+  y `arr_tracking_info_erp_full` lo siguen dando sin él (visto en #62881/EV99348 y también
+  en #62671/EV61690). Por eso `trackingFrom` (src/lib/mhd-order-status.ts) compara los
+  números sin ceros iniciales y se queda con el que los lleva. Antes contaba dos
+  seguimientos y saltaba el aviso de «envío en partes».
 - Con Fran: qué precio usar en Shopify (`pvp` oficial o uno propio a partir de
   `triple_neto`) y si `pvp_antes` tiene alguna utilidad.
 - Cancelar o modificar un pedido ya creado no es posible por API.

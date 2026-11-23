@@ -11,13 +11,18 @@ export type MhdOrderData = {
 };
 // MHD devuelve hoy el seguimiento en cuatro propiedades con el mismo contenido y avisará cuando las unifique
 // (docs/API_MHD.md). Se juntan todas y se quitan los números repetidos; se prefiere el enlace de arr_seguimiento_info.
+// Las dos del ERP dan el número de TDN sin el cero delante (30500000101) y las otras dos con él (030500000101):
+// es el mismo envío, así que se comparan sin ceros iniciales y se guarda el que los lleva, que es el que TDN conoce.
 export function trackingFrom(data: MhdOrderData) {
   const candidates = [data.arr_seguimiento_info, ...(data.arr_tracking_info_erp_full ?? []), ...(data.arr_tracking_info_erp ?? []), ...(data.arr_tracking_info_manual ?? [])];
   const byNumber = new Map<string, MhdTracking>();
   for (const item of candidates) {
     if (!item) continue;
     const number = item.tracking_number?.trim();
-    if (number && !byNumber.has(number)) byNumber.set(number, { carrier_code: item.carrier_code ?? null, carrier_name: item.carrier_name ?? null, tracking_number: number, carrier_url: item.carrier_url ?? null, zip_code: item.zip_code ?? null });
+    if (!number) continue;
+    const key = number.replace(/^0+(?=.)/, "");
+    const previous = byNumber.get(key);
+    if (!previous || number.length > previous.tracking_number!.length) byNumber.set(key, { carrier_code: item.carrier_code ?? null, carrier_name: item.carrier_name ?? null, tracking_number: number, carrier_url: item.carrier_url ?? null, zip_code: item.zip_code ?? null });
   }
   return [...byNumber.values()];
 }
