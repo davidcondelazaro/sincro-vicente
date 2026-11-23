@@ -12,7 +12,7 @@ import { queueNewProducts } from "./new-products";
 import { syncPriceStock } from "./price-stock-sync";
 import { checkServiceTariffs } from "./service-tariffs";
 import { mhdApiUrl, mhdFetch } from "./sources";
-import { merchantConfig } from "@/lib/merchant/api";
+import { merchant, mensaje, merchantConfig } from "@/lib/merchant/api";
 import { trabajarCola } from "@/lib/merchant/trabajador";
 import { shopifyGraphql } from "./store-filters";
 
@@ -115,6 +115,18 @@ export async function checkConnections(sources: SourcesConfig, env: Record<strin
       if (body.garantia3 === 401) throw new Error("Garantía3 rechaza el token o la IP (401).");
       if (!response.ok || !body.correcto) throw new Error(`Garantía3 respondió ${body.garantia3 ?? `HTTP ${response.status} en el proxy`}.`);
     }),
+    // Google Merchant (2026-11-23): leer la ficha de la cuenta con la cuenta de servicio. Si falla, los portes quedan en cola.
+    timed("Google Merchant", false, async () => {
+      const respuesta = await merchant(merchantConfig(env), "GET", "accounts/v1/accounts/{cuenta}");
+      if (!respuesta.ok) throw new Error(`Google Merchant: ${mensaje(respuesta)}`);
+    }),
+    // EPREL (2026-11-23): una búsqueda de un resultado con la clave de la API pública (EPREL_API_KEY).
+    timed("EPREL", false, async () => {
+      if (!env.EPREL_API_KEY) throw new Error("Falta EPREL_API_KEY.");
+      const response = await fetch("https://eprel.ec.europa.eu/api/products/ovens?_page=1&_limit=1", { headers: { Accept: "application/json", "X-API-KEY": env.EPREL_API_KEY }, signal: AbortSignal.timeout(15_000) });
+      if (response.status === 401 || response.status === 403) throw new Error(`EPREL rechaza la clave (${response.status}).`);
+      if (!response.ok) throw new Error(`EPREL respondió HTTP ${response.status}`);
+    }),
   ]);
 }
 
@@ -133,7 +145,7 @@ export async function startCycle(deps: Deps, cycleId: string) {
       return { services: results, failed: results.filter((item) => !item.ok).map((item) => item.name) };
     });
     const failed = checks.services.filter((item) => !item.ok);
-    for (const item of failed.filter((service) => service.name !== "Resend")) await sendAlert(deps.db, { key: `conexion:${item.name}`, subject: `Sin conexión con ${item.name}`, lines: [item.critical ? `La vuelta de sincronización se ha parado: ${item.name} no responde.` : item.name === "Garantía3" ? "Garantía3 no responde: precio y stock siguen, pero no se pueden pedir contratos hasta que vuelva." : `${item.name} no responde: precio y stock siguen, pero no se pueden procesar fichas hasta que vuelva.`, item.error ?? ""] });
+    for (const item of failed.filter((service) => service.name !== "Resend")) await sendAlert(deps.db, { key: `conexion:${item.name}`, subject: `Sin conexión con ${item.name}`, lines: [item.critical ? `La vuelta de sincronización se ha parado: ${item.name} no responde.` : item.name === "Garantía3" ? "Garantía3 no responde: precio y stock siguen, pero no se pueden pedir contratos hasta que vuelva." : item.name === "Google Merchant" ? "Google Merchant no responde: precio y stock siguen; los portes y existencias para Google quedan en cola hasta que vuelva." : item.name === "EPREL" ? "EPREL no responde: precio y stock siguen; el importador no podrá buscar el EPREL por modelo hasta que vuelva." : `${item.name} no responde: precio y stock siguen, pero no se pueden procesar fichas hasta que vuelva.`, item.error ?? ""] });
     const blocking = failed.filter((item) => item.critical);
     if (blocking.length) return finish(deps.db, cycle, "fallida", `Sin conexión con ${blocking.map((item) => item.name).join(", ")}.`);
     const read = await step(deps.db, cycle, "lectura", async () => {

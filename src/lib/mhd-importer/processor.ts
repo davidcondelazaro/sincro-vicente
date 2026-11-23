@@ -24,6 +24,7 @@ import { handleOwner, storeProductsByEan } from "./shopify-ids";
 import type { ShopifyConfig } from "./store-filters";
 import { applyProfile, discardReason, sourceValues, type AppliedRules, reviewReasons } from "./rules";
 import { eprelDeLaEtiqueta } from "./eprel-qr";
+import { eprelPorModelo } from "./eprel-busqueda";
 import { fetchEprelClass, fetchIcecatByModel, fetchIcecatDocument, fetchMhdMedia } from "./sources";
 
 // Decisiones de David (2026-10-23), provisionales donde se indica.
@@ -159,8 +160,11 @@ export async function processProduct(deps: { db: SupabaseClient; config: Sources
   // Número EPREL: el de Icecat; si no lo trae, el del QR de la etiqueta de MHD con el modelo comprobado (eprel-qr.ts).
   const delQr = !icecat?.eprelId && listing.img_ficha_eficiencia ? await t.step("EPREL del QR de la etiqueta", () => eprelDeLaEtiqueta(listing.img_ficha_eficiencia!, [listing.ref_proved, listing.titulo]).catch((error: unknown) => ({ id: null, motivo: `No se pudo leer el QR: ${error instanceof Error ? error.message : String(error)}`, clase: null })), (result) => result.motivo) : null;
   if (delQr && !delQr.id && /otro modelo/.test(delQr.motivo)) warnings.push(delQr.motivo);
-  const eprelId = icecat?.eprelId ?? delQr?.id ?? null;
-  const eprel = icecat?.eprelId ? await t.step("Clase energética de EPREL", () => fetchEprelClass(icecat.eprelId!), (result) => (result ? `${result.energyClass} (${result.productGroup ?? "?"})` : "Sin respuesta: se usa la de MHD")) : delQr?.clase ?? null;
+  // Y si tampoco, buscado en EPREL por marca y modelo (eprel-busqueda.ts), solo para productos con etiqueta o letra.
+  const conEtiqueta = !!(listing.img_ficha_eficiencia || listing.letra_eficiencia);
+  const porModelo = !icecat?.eprelId && !delQr?.id && conEtiqueta ? await t.step("EPREL buscado por modelo", () => eprelPorModelo(listing).catch((error: unknown) => ({ id: null, motivo: `No se pudo buscar en EPREL: ${error instanceof Error ? error.message : String(error)}`, clase: null })), (result) => result.motivo) : null;
+  const eprelId = icecat?.eprelId ?? delQr?.id ?? porModelo?.id ?? null;
+  const eprel = icecat?.eprelId ? await t.step("Clase energética de EPREL", () => fetchEprelClass(icecat.eprelId!), (result) => (result ? `${result.energyClass} (${result.productGroup ?? "?"})` : "Sin respuesta: se usa la de MHD")) : delQr?.clase ?? porModelo?.clase ?? null;
   if (eprel) {
     if (energyLetter(listing.letra_eficiencia) !== eprel.energyClass) warnings.push(`Clase energética: MHD dice «${listing.letra_eficiencia ?? "—"}» y EPREL «${eprel.energyClass}»: se usa la de EPREL.`);
     listing = { ...listing, letra_eficiencia: eprel.energyClass };
@@ -382,7 +386,7 @@ export async function processProduct(deps: { db: SupabaseClient; config: Sources
     ...(content.elvi_tip.text.trim() ? [{ namespace: "custom", key: "consejo_elvi", type: "multi_line_text_field", value: content.elvi_tip.text.trim() }] : []),
     ...Object.entries(applied.metafields).map(([key, value]) => { const [namespace, name] = key.split("."); return { namespace, key: name, type: LISTS.has(key) ? "list.single_line_text_field" : "single_line_text_field", value: Array.isArray(value) ? json(value) : value }; }),
   ];
-  if (!eprelId && (label || listing.letra_eficiencia)) warnings.push("Sin código EPREL en Icecat ni en el QR de la etiqueta.");
+  if (!eprelId && (label || listing.letra_eficiencia)) warnings.push(`Sin código EPREL en Icecat, en el QR de la etiqueta ni buscando por modelo${porModelo ? ` (${porModelo.motivo.replace(/^Sin EPREL por modelo: /, "").replace(/\.$/, "")})` : ""}.`);
   if (!label && (listing.letra_eficiencia || listing.img_ficha_eficiencia)) warnings.push("Producto con clase energética y sin etiqueta válida: se publica sin etiqueta.");
 
   // Cola de revisión (regla de David del 2026-10-24): el producto se monta igual, pero alguien tiene que mirarlo.
