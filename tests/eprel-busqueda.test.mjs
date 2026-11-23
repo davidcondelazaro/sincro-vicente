@@ -57,3 +57,10 @@ test("sufijo de EPREL: separado y sin color", async () => {
   assert.equal(sufijoAceptable("NR1 63020 SOS WH", "NR163020SOS"), false);
   assert.equal(sufijoAceptable("TLKC86WS", "TLKC86W"), false);
 });
+
+test("la referencia tiene que aparecer en el título de MHD", async () => {
+  const { modeloEnTitulo } = await jiti.import("../src/lib/mhd-importer/eprel-busqueda.ts");
+  assert.equal(modeloEnTitulo("Grupo filtrante Teka CNL 6815 PLUS 60 cm", "GFG 2 INOX", "GFG2 Inox Vr.02"), false);
+  assert.equal(modeloEnTitulo("Horno Teka HBB 5350 inox", "HBB 5350 INOX", "HBB 5350"), true);
+  assert.equal(modeloEnTitulo(null, "HBB 5350", "HBB 5350"), true);
+});

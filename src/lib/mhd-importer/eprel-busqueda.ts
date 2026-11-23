@@ -101,7 +101,16 @@ export function elegirCandidato(hits: Hit[], marca: string | null | undefined, r
   return { hit: null, motivo: deLaMarca.length ? "ningún modelo de la marca coincide" : hits.length ? "solo hay modelos de otras marcas" : "no está en EPREL" };
 }
 
-export async function eprelPorModelo(listing: { nombre_marca: string | null; ref_proved: string | null; nombre_familia?: string | null }): Promise<EprelBuscado> {
+// La referencia de MHD a veces es de otro producto (la Teka CNL 6815 PLUS venía como «GFG 2 INOX»): el modelo tiene que
+// aparecer también en el título de MHD; sin título no se comprueba.
+export function modeloEnTitulo(titulo: string | null | undefined, ref: string | null | undefined, modeloEprel: string | null | undefined): boolean {
+  if (!titulo) return true;
+  const t = norm(titulo);
+  const piezas = [...variantesDeModelo(ref).map(norm), norm(modeloEprel ?? "")].filter((pieza) => pieza.length >= 4);
+  return piezas.some((pieza) => t.includes(pieza));
+}
+
+export async function eprelPorModelo(listing: { nombre_marca: string | null; ref_proved: string | null; nombre_familia?: string | null; titulo?: string | null }): Promise<EprelBuscado> {
   const clave = process.env.EPREL_API_KEY;
   if (!clave) return { id: null, motivo: "Sin clave de la API de EPREL.", clase: null };
   const grupos = gruposEprel(listing.nombre_familia);
@@ -118,6 +127,7 @@ export async function eprelPorModelo(listing: { nombre_marca: string | null; ref
     }
     const { hit, motivo } = elegirCandidato([...hits.values()], listing.nombre_marca, listing.ref_proved);
     if (hit?.eprelRegistrationNumber) {
+      if (!modeloEnTitulo(listing.titulo, listing.ref_proved, hit.modelIdentifier)) return { id: null, motivo: `Sin EPREL por modelo: la referencia de MHD (${listing.ref_proved}) no aparece en su título.`, clase: null };
       const clase = await fetchEprelClass(hit.eprelRegistrationNumber);
       if (!clase) return { id: null, motivo: `EPREL ${hit.eprelRegistrationNumber} no responde o no tiene clase.`, clase: null };
       return { id: hit.eprelRegistrationNumber, motivo: `EPREL ${hit.eprelRegistrationNumber} buscado por modelo (${hit.supplierOrTrademark} ${hit.modelIdentifier}, ${motivo}).`, clase };
