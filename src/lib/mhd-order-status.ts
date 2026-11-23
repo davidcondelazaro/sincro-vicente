@@ -13,14 +13,24 @@ export type MhdOrderData = {
 // (docs/API_MHD.md). Se juntan todas y se quitan los números repetidos; se prefiere el enlace de arr_seguimiento_info.
 // Las dos del ERP dan el número de TDN sin el cero delante (30500000101) y las otras dos con él (030500000101):
 // es el mismo envío, así que se comparan sin ceros iniciales y se guarda el que los lleva, que es el que TDN conoce.
+// Si solo llega el del ERP, el número completo se saca del enlace (REFERENCIA=030500000101), que siempre lo lleva.
+const sinCeros = (value: string) => value.replace(/^0+(?=.)/, "");
+function numeroCompleto(number: string, url: string | null | undefined) {
+  let params: URLSearchParams;
+  try { params = new URL(url ?? "").searchParams; } catch { return number; }
+  // Solo un valor del enlace que sea el mismo número con más ceros delante; nunca otro distinto
+  const enEnlace = [...params.values()].map((value) => value.trim()).find((value) => /^\d+$/.test(value) && value.length > number.length && sinCeros(value) === sinCeros(number));
+  return enEnlace ?? number;
+}
 export function trackingFrom(data: MhdOrderData) {
   const candidates = [data.arr_seguimiento_info, ...(data.arr_tracking_info_erp_full ?? []), ...(data.arr_tracking_info_erp ?? []), ...(data.arr_tracking_info_manual ?? [])];
   const byNumber = new Map<string, MhdTracking>();
   for (const item of candidates) {
     if (!item) continue;
-    const number = item.tracking_number?.trim();
-    if (!number) continue;
-    const key = number.replace(/^0+(?=.)/, "");
+    const raw = item.tracking_number?.trim();
+    if (!raw) continue;
+    const number = numeroCompleto(raw, item.carrier_url);
+    const key = sinCeros(number);
     const previous = byNumber.get(key);
     if (!previous || number.length > previous.tracking_number!.length) byNumber.set(key, { carrier_code: item.carrier_code ?? null, carrier_name: item.carrier_name ?? null, tracking_number: number, carrier_url: item.carrier_url ?? null, zip_code: item.zip_code ?? null });
   }

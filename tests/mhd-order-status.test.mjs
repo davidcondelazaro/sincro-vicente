@@ -18,6 +18,19 @@ test("aunque solo el ERP lo traiga primero, se acaba quedando el número con el 
   assert.deepEqual(seguimiento.map((item) => item.tracking_number), ["030500000101"]);
 });
 
+test("si solo llega el del ERP (sin el cero), el número completo se saca del enlace", () => {
+  const seguimiento = trackingFrom({ arr_tracking_info_erp: [sinCero], arr_tracking_info_erp_full: [sinCero] });
+  assert.deepEqual(seguimiento.map((item) => item.tracking_number), ["030500000101"]);
+  assert.equal(seguimiento[0].carrier_url, sinCero.carrier_url);
+});
+
+test("del enlace solo se toma el mismo número con ceros delante, nunca otro", () => {
+  const otroEnEnlace = { ...sinCero, carrier_url: "http://tracking.tdnonline.com/consulta_expediciones/tracking?REFERENCIA=030500000999&cp=25700" };
+  assert.equal(trackingFrom({ arr_tracking_info_erp: [otroEnEnlace] })[0].tracking_number, "30500000101");
+  assert.equal(trackingFrom({ arr_tracking_info_erp: [{ ...sinCero, carrier_url: "no es un enlace" }] })[0].tracking_number, "30500000101");
+  assert.equal(trackingFrom({ arr_tracking_info_erp: [{ ...sinCero, carrier_url: null }] })[0].tracking_number, "30500000101");
+});
+
 test("dos números distintos siguen siendo dos (posible envío en partes)", () => {
   const otro = { ...conCero, tracking_number: "030500000102" };
   assert.equal(trackingFrom({ arr_seguimiento_info: conCero, arr_tracking_info_manual: [conCero, otro] }).length, 2);

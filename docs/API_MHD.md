@@ -181,7 +181,10 @@ Revisado → Procesado → Enviado.
   y `arr_tracking_info_erp_full` lo siguen dando sin él (visto en #62881/EV99348 y también
   en #62671/EV61690). Por eso `trackingFrom` (src/lib/mhd-order-status.ts) compara los
   números sin ceros iniciales y se queda con el que los lleva. Antes contaba dos
-  seguimientos y saltaba el aviso de «envío en partes».
+  seguimientos y saltaba el aviso de «envío en partes». Si solo llega el número sin
+  cero (como el 20-11 en EV99348, que se marcó enviado en Shopify con `30500000101`), el
+  número completo se saca de `REFERENCIA` del enlace, solo si es el mismo número con
+  ceros delante. Así a Shopify, y al correo de envío, llega siempre el que TDN conoce.
 - Con Fran: qué precio usar en Shopify (`pvp` oficial o uno propio a partir de
   `triple_neto`) y si `pvp_antes` tiene alguna utilidad.
 - Cancelar o modificar un pedido ya creado no es posible por API.

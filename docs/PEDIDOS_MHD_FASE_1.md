@@ -590,8 +590,8 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   avisa. Un pedido resuelto no se vuelve a mirar.
 - **Un único seguimiento:** con varios (posible envío en partes) o sin enlace, no se
   hace nada y se avisa. El mismo número con y sin el cero delante (`030500000101` y
-  `30500000101`, como lo da hoy MHD para TDN) cuenta como uno solo (docs/API_MHD.md ›
-  Pendiente).
+  `30500000101`, como lo da hoy MHD para TDN) cuenta como uno solo, y se usa siempre el
+  número con el cero, sacándolo del enlace si hace falta (docs/API_MHD.md › Pendiente).
 - **Lectura sin IA de los conocidos:** TDN (página en ISO-8859-1, línea «Entregado -
   037 CIUDAD - 19/11/2026 10:41») y ON TIME (Alertran: la primera visita redirige y da
   una cookie; tras «Tracking», fecha, hora, estado y delegación). La página se lee como
