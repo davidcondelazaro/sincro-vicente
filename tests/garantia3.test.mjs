@@ -4,7 +4,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-const { canceladoEnMhd, csvContratos, datoQueFalta, fechaEnviado, fechaPago, fechaPrevista, fechaRecogida, filasDePedido, interpretarRespuesta, mesAnterior, motivoAlCrear, motivoParaNoPedir, normalizarTelefono, pedidoDePrueba, PREFIJO_PRUEBA, respuestaSimulada } = await jiti.import("../src/lib/garantia3.ts");
+const { canceladoEnMhd, csvContratos, datoQueFalta, fechaEnviado, fechaEntregaShopify, fechaPago, fechaPrevista, fechaRecogida, momentoDelAlta, textoOrigen, filasDePedido, interpretarRespuesta, mesAnterior, motivoAlCrear, motivoParaNoPedir, normalizarTelefono, pedidoDePrueba, PREFIJO_PRUEBA, respuestaSimulada } = await jiti.import("../src/lib/garantia3.ts");
 
 test("teléfono: prefijo único y 9 cifras, con los formatos que había en PrestaShop", () => {
   for (const entrada of ["600111222", "34600111222", "+34600111222", "34+34600111222", "34 600 11 12 22", "0034600111222", "(34) 600111222"]) assert.equal(normalizarTelefono(entrada, "ES"), "34600111222", entrada);
@@ -98,6 +98,34 @@ test("recogida en tienda: cuenta desde que se da por entregado", () => {
   assert.equal(fechaRecogida(vivo(recogida)), null);
   assert.equal(fechaRecogida(vivo({ ...recogida, fulfillments: [{ status: "SUCCESS", createdAt: "2026-11-01", deliveredAt: null }] })), "2026-11-01");
   assert.equal(fechaRecogida(vivo({ ...recogida, fulfillments: [{ status: "SUCCESS", createdAt: "2026-11-01", deliveredAt: "2026-11-02" }] })), "2026-11-02");
+});
+
+test("el contrato se pide al entregar y, sin entrega, a los días del Enviado: lo que llegue antes", () => {
+  const enviado = "2026-11-24T10:00:00.000Z";
+  // Sin entrega: Enviado + 2 días
+  assert.deepEqual(momentoDelAlta({ entrega: null, enviado }, 2), { inicio: enviado, origen: "Enviado en MHD", prevista: "2026-11-26T10:00:00.000Z" });
+  // Entregado antes de esos 2 días: se adelanta a la entrega
+  assert.deepEqual(momentoDelAlta({ entrega: "2026-11-25T09:41:00Z", enviado }, 2), { inicio: "2026-11-25T09:41:00.000Z", origen: "Entregado", prevista: "2026-11-25T09:41:00.000Z" });
+  // Entregado después: manda el plazo del envío (ya se habrá pedido)
+  assert.equal(momentoDelAlta({ entrega: "2026-11-28T09:00:00Z", enviado }, 2).origen, "Enviado en MHD");
+  // Recogida en tienda sin Enviado de MHD
+  assert.deepEqual(momentoDelAlta({ entrega: "2026-11-25T12:00:00Z", recogida: true, enviado: null }, 2), { inicio: "2026-11-25T12:00:00.000Z", origen: "Recogida en tienda", prevista: "2026-11-25T12:00:00.000Z" });
+  // Ni entrega ni envío: sigue esperando
+  assert.equal(momentoDelAlta({ entrega: null, enviado: null }, 2), null);
+  assert.equal(momentoDelAlta({ entrega: null, enviado }, 0).prevista, enviado);
+  assert.equal(textoOrigen("Enviado en MHD", 2), "Enviado (+2 días sin entrega)");
+  assert.equal(textoOrigen("Entregado"), "Entregado");
+});
+
+test("entrega según Shopify: el primer envío con fecha de entregado; en recogida, la recogida", () => {
+  assert.equal(fechaEntregaShopify(vivo()), null);
+  assert.equal(fechaEntregaShopify(vivo({ fulfillments: [{ status: "SUCCESS", createdAt: "2026-11-24", deliveredAt: null }] })), null);
+  assert.equal(fechaEntregaShopify(vivo({ fulfillments: [
+    { status: "SUCCESS", createdAt: "2026-11-24", deliveredAt: "2026-11-27T10:00:00Z" }, { status: "SUCCESS", createdAt: "2026-11-24", deliveredAt: "2026-11-26T10:00:00Z" },
+    { status: "CANCELLED", createdAt: "2026-11-24", deliveredAt: "2026-11-25T10:00:00Z" },
+  ] })), "2026-11-26T10:00:00.000Z");
+  const recogida = { fulfillmentOrders: { nodes: [{ deliveryMethod: { methodType: "PICK_UP" } }] }, fulfillments: [{ status: "SUCCESS", createdAt: "2026-11-01", deliveredAt: null }] };
+  assert.equal(fechaEntregaShopify(vivo(recogida)), "2026-11-01");
 });
 
 test("respuestas: solo hay contrato si está claro y lo dudoso no se repite", () => {

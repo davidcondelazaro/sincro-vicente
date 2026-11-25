@@ -14,7 +14,9 @@ Se apoya en el módulo de pedidos a MHD (`docs/PEDIDOS_MHD_FASE_1.md`), que ya t
 
 1. Tarea diaria: reutiliza «Actualizar desde MHD» sobre los pedidos exportados que lleven garantía.
 2. Toma las líneas de garantía de `shopify_mhd_orders` y `shopify_mhd_order_lines`, en pedidos creados desde `garantia3_desde`, y crea una fila por unidad.
-3. Cada fila espera `garantia3_dias` días desde la fecha del estado **Enviado** de MHD (id 10, en `mhd_order_exports.mhd_status_payload`; decidido por David). Una garantía **comprada suelta** (sin aparato en el pedido, `sku_aparato` vacío; se vende así desde el 2026-11-15) no espera ningún envío: cuenta desde el pago, el primer cobro hecho del pedido en Shopify (`fechaPago`, origen «Pago (garantía suelta)»).
+3. **Cuándo se pide (decidido por David el 2026-11-25):** cuando el cliente recibe el aparato y, si no consta la entrega, `garantia3_dias` (2) días después del estado **Enviado** de MHD (id 10, en `mhd_order_exports.mhd_status_payload`). Lo que llegue antes (`momentoDelAlta`). La entrega sale de la tarea de entregas (`mhd_order_deliveries`, estado `entregado`; en una recogida eso es la llegada a la tienda y no cuenta) o de Shopify (fecha de entregado del envío o, en recogida en tienda, el envío hecho). Mientras la fila espera por la regla del envío, cada vuelta vuelve a mirar la entrega y la adelanta si llega antes. Una garantía **comprada suelta** (sin aparato en el pedido, `sku_aparato` vacío; se vende así desde el 2026-11-15) se pide con el pago, el primer cobro hecho del pedido en Shopify (`fechaPago`, origen «Pago (garantía suelta)»).
+
+   Antes eran 14 días desde Enviado, copiados de PrestaShop para no pagar contratos de pedidos devueltos (7 de 353). Se cambió porque el contrato, y con él el correo de Garantía3 al cliente, llegaba dos o tres semanas después de recibir el aparato. El reglamento de +2 y +3 da al cliente un año desde la compra para activarla. Una devolución con el contrato ya creado se anula (`anulacion_pendiente`).
 4. Antes de llamar, vuelve a leer ese pedido en Shopify: la sincronización solo trae pedidos pagados y sin enviar, así que la copia local no refleja reembolsos posteriores. Si ya no procede, la fila se bloquea con su motivo.
 5. Marca la fila como `enviando` y llama al proxy. Si el proceso se cae en ese punto, la fila queda dudosa y no se repite.
 6. Guarda la respuesta en utils. No se escribe nada en Shopify.
@@ -38,7 +40,7 @@ En `store_settings`, editables desde la pantalla de Garantía3:
 | Clave | Valor | Inicial |
 |---|---|---|
 | `garantia3_modo` | `test` o `produccion` | `test` |
-| `garantia3_dias` | Días de espera desde Enviado | 14 |
+| `garantia3_dias` | Días tras Enviado si no consta la entrega | 2 (14 hasta el 2026-11-25) |
 | `garantia3_emails_incidencias` | Correos de incidencias, propios del apartado | Ninguno: hay que rellenarlos |
 | `garantia3_emails_resumen` | Correos de resúmenes, propios del apartado. Quien los recibe resuelve dudosos y anulaciones y revisa el cuadre mensual | Ninguno: hay que rellenarlos |
 | `garantia3_desde` | Fecha de arranque: los pedidos anteriores se ignoran | Fecha de salida |
@@ -152,7 +154,8 @@ Pendiente de esa respuesta:
 
 ## Sin resolver en utils
 
-- Recogida en tienda: la cuenta empieza cuando el pedido se da por entregado (decidido por David). Falta comprobar con un pedido real de dónde sale esa fecha en Shopify.
+- Recogida en tienda: cuenta la recogida por el cliente (envío hecho en Shopify) o, si no consta, los días tras Enviado, como el resto. Falta comprobar con un pedido real de dónde sale esa fecha en Shopify.
 - Pedidos no exportados a MHD: hoy la exportación es manual y dejará de serlo (David, 2026-10-30), así que no llevan aviso, solo aparecen en el resumen.
-- MHD no dice qué lleva cada envío: con varios envíos, cuenta el primer Enviado del pedido.
-- Texto al cliente: comprobar que la web y los correos explican que el contrato llega unos días después del envío y que hay que activarlo.
+- MHD no dice qué lleva cada envío: con varios envíos, cuenta el primer Enviado del pedido (y la tarea de entregas no sigue pedidos con varios seguimientos).
+- La vuelta es diaria (10:00): una entrega detectada a mediodía se pide al día siguiente.
+- Texto al cliente: la ficha dice «Te llegará el contrato por correo: actívalo en los 12 meses siguientes a la compra», sin plazo de llegada.

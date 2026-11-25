@@ -10,6 +10,8 @@ las garantías vendidas y MHD nos factura la línea del pedido; no hay doble cob
 
 Al final, qué cambia en nuestro lado según cada respuesta (M = MHD, G = Garantía3, con su número).
 
+Desde el 2026-11-25 ya no se esperan 14 días desde Enviado: las +2 y +3 se piden al entregar el aparato o, si no consta, 2 días tras Enviado (`GARANTIA3.md` › Flujo). La pregunta G1 decide si se adelanta al pago.
+
 ---
 
 ## Correo a MHD
@@ -110,8 +112,8 @@ Gracias.
 | Respuesta | Qué hacemos |
 |---|---|
 | Bloque en el listado o fecha de modificación (M1) | El importador lo lee en cada vuelta; si no, relectura semanal de ~4.300 fichas |
-| Garantía3 anula y abona siempre (G1) | Alta inmediata en todas: un solo flujo, fuera la espera de 14 días |
-| No siempre (G1) | Alta inmediata solo en Cover y Combi; espera de 14 días en +2 y +3 |
+| Garantía3 anula y abona siempre (G1) | Alta inmediata en todas, al pagar: un solo flujo |
+| No siempre (G1) | Alta inmediata solo en Cover y Combi; en +2 y +3, al entregar o 2 días tras Enviado (como desde el 2026-11-25) |
 | Token admite los EAN (G2) y plazo claro (G3) | Alta automática de Cover y Combi en utils, que hoy se bloquean con aviso |
 | Activación automática posible (G4) | Mandar los datos del aparato y quitar el paso de activar del cliente |
 | Correo al cliente (G5) | Ajustar lo que prometen las fichas («te llegará el contrato por correo…») |

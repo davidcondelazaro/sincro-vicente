@@ -98,7 +98,40 @@ export function fechaRecogida(pedido: PedidoVivo) {
   return hecho ? hecho.deliveredAt ?? hecho.createdAt : null;
 }
 
-// Garantía comprada suelta: no hay envío que esperar, la cuenta empieza con el pago (el primer cobro hecho).
+// Entrega a domicilio según Shopify: el primer envío con fecha de entregado (lo pone la tarea de entregas o alguien a mano).
+export function fechaEntregaShopify(pedido: PedidoVivo) {
+  if (pedido.fulfillmentOrders.nodes.some((item) => item.deliveryMethod?.methodType === "PICK_UP")) return fechaRecogida(pedido);
+  const fechas = pedido.fulfillments.filter((item) => item.status === "SUCCESS" && item.deliveredAt).map((item) => new Date(item.deliveredAt!).getTime()).filter(Number.isFinite);
+  return fechas.length ? new Date(Math.min(...fechas)).toISOString() : null;
+}
+
+export const ORIGEN_ENTREGA = "Entregado";
+export const ORIGEN_RECOGIDA = "Recogida en tienda";
+export const ORIGEN_ENVIO = "Enviado en MHD";
+export const ORIGEN_PAGO = "Pago (garantía suelta)";
+
+// Cuándo se pide el contrato de una garantía con aparato (decidido por David el 2026-11-25): cuando el cliente lo recibe
+// y, si no consta la entrega, `dias` días después del Enviado de MHD. Lo que llegue antes. Antes eran 14 días desde
+// Enviado, como en PrestaShop: el contrato (y el correo de Garantía3 al cliente) llegaba dos o tres semanas tarde.
+export function momentoDelAlta(datos: { entrega: string | null; recogida?: boolean; enviado: string | null }, dias: number) {
+  const porEnvio = datos.enviado ? fechaPrevista(datos.enviado, dias) : null;
+  if (datos.entrega && (!porEnvio || new Date(datos.entrega).getTime() <= new Date(porEnvio).getTime())) {
+    const entrega = new Date(datos.entrega).toISOString();
+    return { inicio: entrega, origen: datos.recogida ? ORIGEN_RECOGIDA : ORIGEN_ENTREGA, prevista: entrega };
+  }
+  if (datos.enviado && porEnvio) return { inicio: datos.enviado, origen: ORIGEN_ENVIO, prevista: porEnvio };
+  return null;
+}
+
+// Cómo se enseña de dónde sale la fecha (pantalla y helpdesk).
+export function textoOrigen(origen: string | null, dias: number | null = null) {
+  if (origen === ORIGEN_ENVIO) return dias == null ? "Enviado" : `Enviado (+${dias} ${dias === 1 ? "día" : "días"} sin entrega)`;
+  if (origen === ORIGEN_RECOGIDA) return "Recogido en tienda";
+  if (origen === ORIGEN_PAGO) return "Pagado (suelta)";
+  return origen ?? "";
+}
+
+// Garantía comprada suelta: no hay envío que esperar, se pide con el pago (el primer cobro hecho).
 export function fechaPago(pedido: PedidoVivo) {
   const fechas = (pedido.transactions ?? []).filter((item) => ["SALE", "CAPTURE"].includes(item.kind) && item.status === "SUCCESS" && item.processedAt).map((item) => new Date(item.processedAt!).getTime()).filter(Number.isFinite);
   return fechas.length ? new Date(Math.min(...fechas)).toISOString() : null;

@@ -55,7 +55,7 @@ export async function GET(req: Request) {
     if (modo.data?.value === "test") notes.push({ text: "Modo test: se hace todo el recorrido, pero no se llama a Garantía3 y los contratos son simulados.", tone: "warn" });
     if (vuelta.data) notes.push({ text: `Última vuelta: ${fechaHora(vuelta.data.fin ?? vuelta.data.inicio)} (${vuelta.data.origen}).` });
     return Response.json({
-      help: "Utils pide a Garantía3 el contrato de cada ampliación vendida, pasados los días de espera desde que MHD envía el pedido. Al cliente le escribe Garantía3. La conexión y los ajustes siguen en utils.",
+      help: "Utils pide a Garantía3 el contrato de cada ampliación vendida, cuando el cliente recibe el aparato o, si no consta la entrega, unos días después de que MHD lo envíe. Al cliente le escribe Garantía3. La conexión y los ajustes siguen en utils.",
       notes,
       totals: [
         { label: "En espera", value: cuantos(["espera", "lista"]) },

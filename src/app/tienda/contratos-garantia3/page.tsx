@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { createClient } from "@/lib/supabase/client";
+import { textoOrigen } from "@/lib/garantia3";
 
 // Altas de contratos de Garantía3 (docs/GARANTIA3.md): ajustes, estado de cada unidad vendida y acciones manuales.
 type Ajustes = { modo: "test" | "produccion"; dias: number; desde: string; incidencias: string[]; resumen: string[] };
@@ -62,7 +63,7 @@ export default function ContratosGarantia3Page() {
   const shown = contratos.filter((fila) => !filtro || fila.estado === filtro);
   const cuantos = (estados: string[]) => contratos.filter((fila) => estados.includes(fila.estado)).length;
   return <div className="min-h-screen bg-zinc-50 lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]"><AppSidebar active="warrantyContracts" userEmail={email} /><main className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 px-4 pb-24 pt-28 sm:px-10 lg:mx-0 lg:py-16">
-    <header><h1 className="text-4xl font-semibold tracking-tight">Contratos Garantía3</h1><p className="mt-3 max-w-3xl text-zinc-600">Pide a Garantía3 el contrato de cada ampliación vendida, pasados los días de espera desde que MHD envía el pedido. Al cliente le escribe Garantía3.</p></header>
+    <header><h1 className="text-4xl font-semibold tracking-tight">Contratos Garantía3</h1><p className="mt-3 max-w-3xl text-zinc-600">Pide a Garantía3 el contrato de cada ampliación vendida cuando el cliente recibe el aparato o, si no consta la entrega, unos días después de que MHD lo envíe. Al cliente le escribe Garantía3.</p></header>
     {error && <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">{error}</p>}
     {notice && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">{notice}</p>}
     {ajustes?.modo === "test" && <p className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900"><b>Modo test.</b> Se hace todo el recorrido, pero no se llama a Garantía3 y los contratos son simulados.</p>}
@@ -78,7 +79,7 @@ export default function ContratosGarantia3Page() {
       <h2 className="text-lg font-semibold">Ajustes</h2>
       <div className="mt-4 flex flex-wrap items-end gap-4">
         <div className="text-sm font-medium text-zinc-700">Modo<div className="mt-1 inline-flex h-10 overflow-hidden rounded-lg border border-zinc-300">{(["test", "produccion"] as const).map((modo) => <button key={modo} type="button" disabled={Boolean(busy) || ajustes.modo === modo} onClick={() => void cambiarModo(modo)} className={`px-4 text-sm ${ajustes.modo === modo ? (modo === "test" ? "bg-amber-100 font-semibold text-amber-900" : "bg-emerald-100 font-semibold text-emerald-900") : "bg-white text-zinc-600 hover:bg-zinc-50"}`}>{modo === "test" ? "Test" : "Producción"}</button>)}</div></div>
-        <label className="text-sm font-medium text-zinc-700">Días desde Enviado<input key={ajustes.dias} type="number" min={0} max={365} defaultValue={ajustes.dias} onBlur={(event) => { const dias = Number(event.target.value); if (dias !== ajustes.dias) void guardar("garantia3_dias", dias); }} className={`${input} w-28`} /></label>
+        <label className="text-sm font-medium text-zinc-700">Días tras Enviado sin entrega<input key={ajustes.dias} type="number" min={0} max={365} defaultValue={ajustes.dias} onBlur={(event) => { const dias = Number(event.target.value); if (dias !== ajustes.dias) void guardar("garantia3_dias", dias); }} className={`${input} w-28`} /></label>
         <label className="text-sm font-medium text-zinc-700">Pedidos desde<input key={ajustes.desde} type="date" defaultValue={ajustes.desde} onBlur={(event) => { if (event.target.value && event.target.value !== ajustes.desde) void guardar("garantia3_desde", event.target.value); }} className={input} /></label>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -100,12 +101,12 @@ export default function ContratosGarantia3Page() {
       <div className="flex flex-wrap items-end justify-between gap-3"><h2 className="text-lg font-semibold">Contratos</h2>
         <label className="text-sm font-medium text-zinc-700">Estado<select value={filtro} onChange={(event) => setFiltro(event.target.value)} className={input}><option value="">Todos</option>{Object.entries(ESTADOS).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label></div>
       <div className="overflow-auto rounded-2xl border border-zinc-200 bg-white shadow-sm"><table className="min-w-full text-sm"><thead className="bg-zinc-50 text-left text-zinc-600"><tr>
-        <th className="px-4 py-3 font-medium">Pedido</th><th className="px-4 py-3 font-medium">Garantía</th><th className="px-4 py-3 font-medium">Cliente</th><th className="px-4 py-3 font-medium">Enviado</th><th className="px-4 py-3 font-medium">Se pide</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Contrato y PIN</th><th className="px-4 py-3" />
+        <th className="px-4 py-3 font-medium">Pedido</th><th className="px-4 py-3 font-medium">Garantía</th><th className="px-4 py-3 font-medium">Cliente</th><th className="px-4 py-3 font-medium">Desde</th><th className="px-4 py-3 font-medium">Se pide</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Contrato y PIN</th><th className="px-4 py-3" />
       </tr></thead><tbody className="divide-y divide-zinc-100">{shown.map((fila) => <tr key={fila.id} className="align-top">
         <td className="whitespace-nowrap px-4 py-3 text-zinc-900">{fila.shopify_order_name}{fila.unidad > 1 && <span className="text-zinc-400"> · ud. {fila.unidad}</span>}</td>
         <td className="whitespace-nowrap px-4 py-3 text-zinc-700">{fila.sku}<div className="text-xs text-zinc-400">{fila.sku_aparato ?? "Comprada suelta"}</div></td>
         <td className="px-4 py-3 text-zinc-700">{[fila.nombre, fila.apellidos].filter(Boolean).join(" ") || "—"}<div className="text-xs text-zinc-400">{fila.email} {fila.telefono}</div></td>
-        <td className="whitespace-nowrap px-4 py-3 text-zinc-700">{fecha(fila.fecha_inicio)}{fila.origen_fecha === "Recogida en tienda" && <div className="text-xs text-zinc-400">Recogida</div>}</td>
+        <td className="whitespace-nowrap px-4 py-3 text-zinc-700">{fecha(fila.fecha_inicio)}{fila.origen_fecha && <div className="text-xs text-zinc-400">{textoOrigen(fila.origen_fecha, ajustes?.dias ?? null)}</div>}</td>
         <td className="whitespace-nowrap px-4 py-3 text-zinc-700">{fecha(fila.fecha_prevista)}</td>
         <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${COLORES[fila.estado] ?? "bg-zinc-100 text-zinc-700"}`}>{ESTADOS[fila.estado] ?? fila.estado}</span>{fila.modo === "test" && <span className="ml-1 text-xs text-amber-700">test</span>}{fila.motivo && <div className="mt-1 max-w-[16rem] text-xs text-zinc-500">{fila.motivo}</div>}</td>
         <td className="px-4 py-3 font-mono text-xs text-zinc-700">{fila.contrato ?? "—"}{fila.pin && <div>{fila.pin}</div>}</td>

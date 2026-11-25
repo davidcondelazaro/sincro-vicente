@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { alertRecipients, EMAIL_PREFIX, escapeHtml, sendEmail } from "@/lib/email";
-import { canceladoEnMhd, csvContratos, datoQueFalta, fechaEnviado, fechaPago, fechaPrevista, fechaRecogida, filasDePedido, interpretarRespuesta, mesAnterior, motivoAlCrear, motivoParaNoPedir, PROVEEDOR_GARANTIA3, pedidoDePrueba, PREFIJO_PRUEBA, respuestaSimulada, type LineaGuardada, type PayloadMhd, type PedidoGuardado, type PedidoVivo, type Resultado } from "@/lib/garantia3";
+import { canceladoEnMhd, csvContratos, datoQueFalta, fechaEnviado, fechaEntregaShopify, fechaPago, filasDePedido, momentoDelAlta, ORIGEN_ENVIO, ORIGEN_PAGO, interpretarRespuesta, mesAnterior, motivoAlCrear, motivoParaNoPedir, PROVEEDOR_GARANTIA3, pedidoDePrueba, PREFIJO_PRUEBA, respuestaSimulada, type LineaGuardada, type PayloadMhd, type PedidoGuardado, type PedidoVivo, type Resultado } from "@/lib/garantia3";
 import { refreshMhdStatuses, syncShopifyOrders } from "@/lib/mhd-order-sync";
 
 // Vuelta diaria de Garantía3: trae pedidos y estados con el módulo de Pedidos MHD, crea una fila por unidad, espera los
@@ -16,6 +16,8 @@ type Contrato = {
 
 const CUARENTA_Y_OCHO_HORAS = 48 * 3_600_000;
 const DIAS_VIGILANCIA_REEMBOLSOS = 90;
+// Días tras Enviado si no consta la entrega. 0 vale (se pide al día siguiente del envío); sin ajuste, 2.
+const diasAjuste = (valor: unknown) => (valor === null || valor === undefined || valor === "" || !Number.isFinite(Number(valor)) ? 2 : Number(valor));
 const hoy = () => new Date().toLocaleString("sv-SE", { timeZone: "Europe/Madrid" }).slice(0, 10);
 const lista = (valor: unknown) => (Array.isArray(valor) ? valor.map(String).map((item) => item.trim()).filter(Boolean) : []);
 
@@ -23,7 +25,7 @@ export async function leerAjustes(db: SupabaseClient): Promise<Ajustes> {
   const { data, error } = await db.from("store_settings").select("key,value").like("key", "garantia3_%");
   if (error) throw error;
   const valores = new Map((data ?? []).map((row) => [row.key as string, row.value as unknown]));
-  return { modo: valores.get("garantia3_modo") === "produccion" ? "produccion" : "test", dias: Number(valores.get("garantia3_dias")) || 14, desde: String(valores.get("garantia3_desde") ?? hoy()), incidencias: lista(valores.get("garantia3_emails_incidencias")), resumen: lista(valores.get("garantia3_emails_resumen")) };
+  return { modo: valores.get("garantia3_modo") === "produccion" ? "produccion" : "test", dias: diasAjuste(valores.get("garantia3_dias")), desde: String(valores.get("garantia3_desde") ?? hoy()), incidencias: lista(valores.get("garantia3_emails_incidencias")), resumen: lista(valores.get("garantia3_emails_resumen")) };
 }
 
 const etiqueta = (ajustes: Ajustes) => (ajustes.modo === "test" ? " [TEST]" : "");
@@ -90,34 +92,50 @@ async function crearFilas(db: SupabaseClient, ajustes: Ajustes) {
   return creadas;
 }
 
+type Entrega = { estado: string | null; estado_fecha: string | null; resultado: string | null };
+type Exportado = { mhd_status_payload: PayloadMhd; mhd_order_deliveries: Entrega | Entrega[] | null };
+const una = <T,>(valor: T | T[] | null | undefined) => (Array.isArray(valor) ? valor[0] : valor) ?? null;
+
+// Fecha de cada fila en espera (docs/GARANTIA3.md › Flujo, paso 3). Se recalcula en cada vuelta mientras siga en espera
+// por la regla del envío: si entretanto llega la entrega, se adelanta.
 async function ponerFechas(db: SupabaseClient, env: Env, ajustes: Ajustes) {
-  // Si cambian los días configurados, las que siguen en espera se recalculan.
-  const { data: conFecha } = await db.from("garantia3_contratos").select("id,fecha_inicio,fecha_prevista").eq("estado", "espera").not("fecha_inicio", "is", null);
-  for (const fila of conFecha ?? []) {
-    const prevista = fechaPrevista(fila.fecha_inicio as string, ajustes.dias);
-    if (new Date(fila.fecha_prevista as string).getTime() !== new Date(prevista).getTime()) await db.from("garantia3_contratos").update({ fecha_prevista: prevista, updated_at: new Date().toISOString() }).eq("id", fila.id);
-  }
-  const { data, error } = await db.from("garantia3_contratos").select("id,shopify_order_id,sku_aparato").eq("estado", "espera").is("fecha_inicio", null);
+  const { data, error } = await db.from("garantia3_contratos").select("id,shopify_order_id,sku_aparato,fecha_inicio,origen_fecha,fecha_prevista").eq("estado", "espera").or(`fecha_inicio.is.null,origen_fecha.eq."${ORIGEN_ENVIO}"`);
   if (error) throw error;
   if (!data?.length) return;
-  // Compradas sueltas (sin aparato): desde el pago, aunque el pedido lleve además otros aparatos.
-  for (const id of [...new Set(data.filter((row) => !row.sku_aparato).map((row) => row.shopify_order_id as string))]) {
+  const ahora = () => new Date().toISOString();
+  // Compradas sueltas (sin aparato): con el pago, aunque el pedido lleve además otros aparatos.
+  for (const id of [...new Set(data.filter((row) => !row.sku_aparato && !row.fecha_inicio).map((row) => row.shopify_order_id as string))]) {
     const vivo = await pedidoVivo(env, id);
     const inicio = vivo ? fechaPago(vivo) : null;
-    if (inicio) await db.from("garantia3_contratos").update({ fecha_inicio: inicio, origen_fecha: "Pago (garantía suelta)", fecha_prevista: fechaPrevista(inicio, ajustes.dias), updated_at: new Date().toISOString() }).eq("shopify_order_id", id).eq("estado", "espera").is("fecha_inicio", null).is("sku_aparato", null);
+    if (inicio) await db.from("garantia3_contratos").update({ fecha_inicio: inicio, origen_fecha: ORIGEN_PAGO, fecha_prevista: inicio, updated_at: ahora() }).eq("shopify_order_id", id).eq("estado", "espera").is("fecha_inicio", null).is("sku_aparato", null);
   }
-  const pedidos = [...new Set(data.filter((row) => row.sku_aparato).map((row) => row.shopify_order_id as string))];
+  const conAparato = data.filter((row) => row.sku_aparato);
+  const pedidos = [...new Set(conAparato.map((row) => row.shopify_order_id as string))];
   if (!pedidos.length) return;
-  const { data: guardados } = await db.from("shopify_mhd_orders").select("shopify_order_id,mhd_order_exports(mhd_status_payload)").in("shopify_order_id", pedidos);
-  const payloads = new Map<string, PayloadMhd>();
-  for (const pedido of (guardados ?? []) as unknown as { shopify_order_id: string; mhd_order_exports: { mhd_status_payload: PayloadMhd } | { mhd_status_payload: PayloadMhd }[] | null }[]) {
-    const exportado = Array.isArray(pedido.mhd_order_exports) ? pedido.mhd_order_exports[0] : pedido.mhd_order_exports;
-    if (exportado?.mhd_status_payload) payloads.set(pedido.shopify_order_id, exportado.mhd_status_payload);
+  const { data: guardados, error: pedidosError } = await db.from("shopify_mhd_orders").select("shopify_order_id,mhd_order_exports(mhd_status_payload,mhd_order_deliveries(estado,estado_fecha,resultado))").in("shopify_order_id", pedidos);
+  if (pedidosError) throw pedidosError;
+  const exportados = new Map<string, Exportado>();
+  for (const pedido of (guardados ?? []) as unknown as { shopify_order_id: string; mhd_order_exports: Exportado | Exportado[] | null }[]) {
+    const exportado = una(pedido.mhd_order_exports);
+    if (exportado) exportados.set(pedido.shopify_order_id, exportado);
   }
   for (const id of pedidos) {
-    let inicio = fechaEnviado(payloads.get(id)); let origen = "Enviado en MHD";
-    if (!inicio) { const vivo = await pedidoVivo(env, id); inicio = vivo ? fechaRecogida(vivo) : null; origen = "Recogida en tienda"; }
-    if (inicio) await db.from("garantia3_contratos").update({ fecha_inicio: inicio, origen_fecha: origen, fecha_prevista: fechaPrevista(inicio, ajustes.dias), updated_at: new Date().toISOString() }).eq("shopify_order_id", id).eq("estado", "espera").is("fecha_inicio", null).not("sku_aparato", "is", null);
+    const exportado = exportados.get(id);
+    const enviado = fechaEnviado(exportado?.mhd_status_payload);
+    // Entregado según el transportista (tarea de entregas). En una recogida eso es la llegada a la tienda, no al cliente.
+    const seguimiento = una(exportado?.mhd_order_deliveries);
+    let entrega = seguimiento?.estado === "entregado" && seguimiento.resultado !== "listo_recoger" ? seguimiento.estado_fecha : null;
+    let recogida = false;
+    if (!entrega) {
+      const vivo = await pedidoVivo(env, id);
+      if (vivo) { entrega = fechaEntregaShopify(vivo); recogida = vivo.fulfillmentOrders.nodes.some((item) => item.deliveryMethod?.methodType === "PICK_UP"); }
+    }
+    const momento = momentoDelAlta({ entrega, recogida, enviado }, ajustes.dias);
+    if (!momento) continue;
+    for (const fila of conAparato.filter((row) => row.shopify_order_id === id)) {
+      const igual = fila.origen_fecha === momento.origen && fila.fecha_inicio && new Date(fila.fecha_inicio).getTime() === new Date(momento.inicio).getTime() && fila.fecha_prevista && new Date(fila.fecha_prevista).getTime() === new Date(momento.prevista).getTime();
+      if (!igual) await db.from("garantia3_contratos").update({ fecha_inicio: momento.inicio, origen_fecha: momento.origen, fecha_prevista: momento.prevista, updated_at: ahora() }).eq("id", fila.id).eq("estado", "espera");
+    }
   }
 }
 

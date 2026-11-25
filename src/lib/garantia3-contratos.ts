@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { textoOrigen } from "@/lib/garantia3";
 
 // Contratos de Garantía3: las acciones sobre un contrato y cómo se enseña cada uno. Lo usan la pantalla de utils
 // (/api/garantia3) y el contrato para el helpdesk (/api/admin/v1/garantia3), para que las reglas sean las mismas
@@ -63,7 +64,7 @@ export function contratoParaHelpdesk(fila: Contrato) {
   const enviado = fecha(fila.fecha_inicio);
   const sePide = fecha(fila.fecha_prevista);
   const detalles = [
-    enviado ? `Enviado el ${enviado}${fila.origen_fecha === "Recogida en tienda" ? " (recogida en tienda)" : ""}` : "Sin enviar todavía",
+    enviado ? `${textoOrigen(fila.origen_fecha) || "Enviado"} el ${enviado}` : "Sin entregar ni enviar todavía",
     ...(sePide && ["espera", "lista"].includes(fila.estado) ? [`Se pide el ${sePide}`] : []),
     ...(fila.fecha_alta ? [`Alta el ${fecha(fila.fecha_alta)}`] : []),
   ];

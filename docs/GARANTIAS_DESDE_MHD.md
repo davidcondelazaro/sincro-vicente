@@ -118,8 +118,8 @@ no admite activación automática, y que la Cover exige comprarse en la misma fe
 - **Display:** una única reparación de pantalla por daño accidental durante 12 meses **desde la activación**, renovable.
   Se activa **solo con la app de Garantía3 desde el propio aparato**, con la pantalla intacta (perfil, datos del
   dispositivo, IMEI y foto de la pantalla). Vale también para usados y reacondicionados.
-- **Choque con utils:** utils pide el contrato `garantia3_dias` (14) días después de que MHD marque el pedido como
-  Enviado. Con Cover y Combi el cliente tiene 7 días desde la compra para activar: el contrato le llegaría tarde. Hay que
+- **Choque con utils:** utils pedía el contrato `garantia3_dias` (14) días después de que MHD marque el pedido como
+  Enviado (desde el 2026-11-25, al entregarse o 2 días tras Enviado: ver `GARANTIA3.md` › Flujo). Con Cover y Combi el cliente tiene 7 días desde la compra para activar: el contrato le llegaría tarde. Hay que
   pedir esos dos en el momento (o confirmar con Garantía3 desde cuándo cuentan los 7 días) antes de venderlos.
   Confirmado en el reglamento de Combi (`Reglamento-G3-Combi.pdf`, web de Garantía3): «debe ser activada por el Usuario
   dentro de 7 días desde la fecha de adquisición del producto». El reglamento no dice nada de anulaciones; utils ya tiene
@@ -152,7 +152,8 @@ Los correos completos, listos para enviar, están en
   el ERP está bien, solo informativo); que acepten las garantías en el pedido aunque no tengan existencias.
 - **Garantía3, la principal:** si un contrato dado de alta **se anula y se abona siempre** cuando el pedido se cancela o
   el cliente desiste (hoy se pide por correo a `info@bcwm.es`; la API no tiene anulación). Si es que sí: **alta inmediata
-  en todas** (un solo flujo, fuera la espera de 14 días). Si no: alta inmediata en Cover y Combi y espera en +2 y +3.
+  en todas** (un solo flujo, al pagar). Si no: alta inmediata en Cover y Combi y, en +2 y +3, al entregar o 2 días tras
+  Enviado (la espera de 14 días se quitó el 2026-11-25).
 - **Garantía3:** que nuestro token admita los EAN de Cover, Combi y Display (si no, la API da 404 y utils avisa; no hay
   entorno de pruebas: el primer contrato es real); tarifa actualizada (la que tenemos es de 2023); el reglamento de
   Cover (el PDF de su web da 404; los de 2 años, 3 años 2026, Combi y Display sí están).
@@ -258,6 +259,12 @@ Lo que falta para que funcione:
 
 ## Registro de cambios hechos
 
+- **2026-11-25, utils: cuándo se pide el contrato.** Con la primera garantía vendida (EV99356, +3 años 1.000 €, 24-11)
+  David vio que el contrato, y el correo de Garantía3 al cliente, llegaría dos o tres semanas después de recibir el
+  aparato. Decidió anclarlo a la entrega y, si no consta, a 2 días tras Enviado (lo que llegue antes). Las sueltas, con
+  el pago. Detalle en `GARANTIA3.md` › Flujo, paso 3; reglas en `momentoDelAlta` (`src/lib/garantia3.ts`) y pruebas en
+  `tests/garantia3.test.mjs`. `garantia3_dias` pasa de 14 a 2.
+
 Lo que ya se ha tocado en la tienda, por fecha. Copias y scripts en `outputs/` (`garantias-scripts/`,
 `garantias-imagenes/`).
 
@@ -341,7 +348,8 @@ Lo que ya se ha tocado en la tienda, por fecha. Copias y scripts en `outputs/` (
     - Una línea es de Garantía3 si su proveedor es `GARANTIA3` o su SKU es de los antiguos.
     - El EAN sale del código de barras, con `GARANTIA3_EANS` de respaldo.
   - **Qué se pide solo:**
-    - +2 y +3 siguen igual: espera de 14 días y alta automática, también cuando su SKU pase a ser el de MHD.
+    - +2 y +3 siguen igual: espera de 14 días y alta automática, también cuando su SKU pase a ser el de MHD. (Desde el
+      2026-11-25: al entregar o 2 días tras Enviado.)
     - **Cover, Combi y Display** (y cualquier garantía sin código de barras) crean la fila **bloqueada** con aviso
       inmediato, para pedir el contrato a mano. Decidido por prudencia: David no llegó a elegir otra opción.
   - **Pruebas:**
