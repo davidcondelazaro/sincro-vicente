@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaOnTimeApi, madridAIso } from "../src/lib/mhd-order-tracking.ts";
+import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt } from "../src/lib/mhd-order-tracking.ts";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas). Páginas inventadas con la forma de las reales.
 
@@ -102,4 +102,20 @@ test("página y API: entregado si lo dice cualquiera; si no, manda la página", 
   assert.deepEqual(elegirLectura(transito, incidencia), { lectura: transito, fuente: "lectura" });
   assert.deepEqual(elegirLectura(null, reparto), { lectura: reparto, fuente: "api" });
   assert.equal(elegirLectura(null, null), null);
+});
+
+// Respuesta real de CTT Express (wct.cttexpress.com/p_track_redis_v2.php) para EV99353, 27-11-2026
+test("CTT Express: el último estado de su consulta directa, con el número largo del enlace", () => {
+  const ev99353 = { data: { shipping_history: { events: [
+    { code: "0000", description: "Pendiente de recepción en CTT Express", type: "STATUS", event_date: "2026-11-24T18:34:05.354+00:00" },
+    { code: "2100", description: "Entregado", type: "STATUS", event_date: "2026-11-25T15:38:10.777+00:00" },
+    { code: "1000", description: "Enviado", type: "STATUS", event_date: "2026-11-24T18:55:53.000+00:00" },
+    { code: "1500", description: "En reparto", type: "STATUS", event_date: "2026-11-25T08:15:14.235+00:00" },
+  ] }, destin_name: "BILBAO" }, error: null };
+  assert.deepEqual(lecturaCtt(ev99353), { estado: "entregado", texto: "Entregado", fecha: "2026-11-25T15:38:10.777Z", lugar: "BILBAO" });
+  assert.equal(lecturaCtt({ data: { shipping_history: { events: ev99353.data.shipping_history.events.slice(0, 1).concat(ev99353.data.shipping_history.events.slice(2)) } } }).estado, "en_reparto");
+  assert.equal(lecturaCtt({ data: null, error: "x" }), null);
+  assert.equal(numeroCtt("https://www.cttexpress.com/localizador-de-envios/?sc=0018340018348638172981"), "0018340018348638172981");
+  assert.equal(numeroCtt("https://www.cttexpress.com/localizador-de-envios/"), null);
+  assert.equal(numeroCtt("no es un enlace"), null);
 });

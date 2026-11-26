@@ -6,7 +6,7 @@ import { enviadoEnMhd, horaEnMadrid, type Seguimiento } from "@/lib/mhd-order-au
 import { orderAlert, orderSettings } from "@/lib/mhd-order-auto";
 import { logOrderEvent } from "@/lib/mhd-order-events";
 import { shopify } from "@/lib/mhd-order-fulfill";
-import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, LECTORES, leerOnTimeApi, madridAIso, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
+import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas, 20-11-2026). Cada hora de 8 a 21 (Madrid),
 // con el interruptor pedidos_entrega_auto_activo:
@@ -16,6 +16,7 @@ import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, LECTORE
 //   última vez (huella del texto). Solo se actúa si la IA lo tiene claro; si no, aviso.
 // - ON TIME se consulta además en su API (ONTIME_API_KEY, con el código postal que da MHD), como segunda opinión:
 //   entregado si lo dice la página o la API; si no, manda la página; si la página no se entiende, la API en vez de la IA.
+// - CTT Express: su página no trae el seguimiento; se lee su consulta directa (sin clave) como la API de ON TIME.
 // - Entregado + recogida en tienda → se transfiere a la tienda elegida y «Listo para recoger» en Shopify, que manda el correo al cliente. La recogida por
 //   el cliente se marca a mano.
 // - Entregado + domicilio → evento «Entregado» en el envío de Shopify (aviso al cliente de Shopify). Pide el permiso
@@ -28,8 +29,14 @@ const HORARIO = { desde: 8, hasta: 21 }; // ambas incluidas
 const DAY = 24 * 60;
 const huella = (lineas: string[]) => createHash("sha256").update(lineas.join("\n")).digest("hex").slice(0, 16);
 
-// API de ON TIME: solo con clave y código postal. Un fallo no para nada: se apunta y se sigue con la página.
-async function lecturaApi(codigo: string, numero: string, cp: string | null | undefined) {
+// API del transportista: ON TIME (con clave y código postal) y CTT Express (número largo del enlace). Un fallo no para
+// nada: se apunta y se sigue con la página.
+async function lecturaApi(codigo: string, numero: string, cp: string | null | undefined, enlace: string) {
+  if (codigo === "CTT_EXPRESS") {
+    const sc = numeroCtt(enlace);
+    if (!sc) return { lectura: null, error: "El enlace de CTT Express no trae el número de envío (sc)." };
+    try { return { lectura: await leerCtt(sc), error: null }; } catch (caught) { return { lectura: null, error: caught instanceof Error ? caught.message : String(caught) }; }
+  }
   const clave = process.env.ONTIME_API_KEY?.trim();
   if (codigo !== "ONTIME" || !clave || !cp?.trim()) return { lectura: null, error: null };
   try {
@@ -181,8 +188,8 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
 
     try {
       resultado.mirados += 1;
-      const api = await lecturaApi(codigo, campos.tracking_number, seg.zip_code);
-      if (api.error && !/HTTP 404/.test(api.error) && !simulacion) await orderAlert(db, { key: "pedidos:ontime-api", quietMinutes: DAY, subject: "La API de ON TIME no responde bien", lines: [`Al mirar el pedido ${nombre}: ${api.error}`, "Se sigue leyendo la página de seguimiento. Si es la clave (HTTP 401 o 403), revisar ONTIME_API_KEY en Vercel."] });
+      const api = await lecturaApi(codigo, campos.tracking_number, seg.zip_code, campos.carrier_url);
+      if (api.error && !/HTTP 404/.test(api.error) && !simulacion) await orderAlert(db, { key: `pedidos:api-transportista:${codigo}`, quietMinutes: DAY, subject: `La consulta de seguimiento de ${seg.carrier_name ?? codigo} no responde bien`, lines: [`Al mirar el pedido ${nombre}: ${api.error}`, codigo === "ONTIME" ? "Se sigue leyendo la página de seguimiento. Si es la clave (HTTP 401 o 403), revisar ONTIME_API_KEY en Vercel." : "Sin esa consulta no se puede saber si se ha entregado: mirarlo en la página del transportista."] });
       let pagina: Awaited<ReturnType<typeof leerPaginaSeguimiento>>;
       try { pagina = await leerPaginaSeguimiento(campos.carrier_url); } catch (caida) {
         if (!api.lectura) throw caida; // sin página ni API: error, como antes

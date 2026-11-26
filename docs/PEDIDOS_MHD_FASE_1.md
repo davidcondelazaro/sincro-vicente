@@ -610,6 +610,19 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   página; sale «Incidencia» (INCI) en envíos sin incidencia en la página. Un fallo de la
   API no para nada; si no es 404, aviso (una vez al día). EV99350 da 404: su número
   `26157412` tampoco existe en la API.
+- **CTT Express (27-11-2026):** la página del enlace de MHD
+  (`cttexpress.com/localizador-de-envios/?sc=…`) llega sin el seguimiento (lo pinta con
+  JavaScript), así que la IA solo veía menús y EV99353 no se marcó aunque estaba
+  entregado el 25-11 a las 16:38. Se lee la consulta que hace la página por debajo,
+  `https://wct.cttexpress.com/p_track_redis_v2.php?sc=<número largo del enlace>` (JSON,
+  sin clave; el número corto de MHD no sirve), como «api». Códigos: 0000 pendiente,
+  1000 enviado, 1500 en reparto, 2100 entregado. Si la consulta falla (no 404), aviso.
+- **SEUR (27-11-2026), sin resolver:** misma situación (la página se monta con
+  JavaScript; EV99351 entregado el 24-11 y EV99355 el 26-11, sin marcar). Su consulta
+  (`POST https://www.seur.com/miseur/backend/consultarEnvioLTSimple`) está tras la
+  protección contra robots de SEUR (Incapsula): una llamada respondió y la siguiente
+  devolvió el reto. No se fuerza; los de SEUR se marcan a mano hasta tener un acceso
+  oficial (API de SEUR con cuenta).
 - **Transportista nuevo:** lo lee la IA (Haiku, esfuerzo bajo, respuesta con esquema:
   estado, fecha, `seguro`, resumen) **solo si el texto de la página ha cambiado** desde
   la última vez (`page_hash`). Se avisa a David para añadirle lectura fija. Si un

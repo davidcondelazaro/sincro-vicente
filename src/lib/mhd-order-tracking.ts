@@ -5,6 +5,7 @@
 // - LECTORES: lectura fija de los transportistas conocidos (TDN, ON TIME), sin IA. Un transportista nuevo lo lee la IA
 //   (mhd-order-delivery.ts).
 // - leerOnTimeApi / lecturaOnTimeApi: la API de ON TIME (developer.ontime.es), segunda opinión de su página (26-11-2026).
+// - leerCtt / lecturaCtt: CTT Express, cuya página no trae el seguimiento (lo carga con JavaScript) (27-11-2026).
 // - debeMirarEntrega: nunca antes de 24 h desde el «Enviado» de MHD; a los 10 días se deja de mirar.
 
 export type EstadoEntrega = "entregado" | "en_reparto" | "en_transito" | "en_preparacion" | "incidencia" | "desconocido";
@@ -132,6 +133,32 @@ export async function leerOnTimeApi(input: { numero: string; cp: string; clave: 
   const cuerpo = await respuesta.json().catch(() => null) as { errorCode?: string; message?: string; events?: EventoOnTime[] } | null;
   if (!respuesta.ok) throw new Error(`La API de ON TIME respondió HTTP ${respuesta.status}${cuerpo?.errorCode ? ` (${cuerpo.errorCode})` : ""}.`);
   return lecturaOnTimeApi(cuerpo);
+}
+
+// CTT Express (27-11-2026). La página del enlace de MHD (cttexpress.com/localizador-de-envios/?sc=…) llega sin el
+// seguimiento: lo pinta con JavaScript desde otra página (shipping-tracking…cttexpress.com), que a su vez lo pide a
+// wct.cttexpress.com/p_track_redis_v2.php?sc=… (JSON, sin clave). Pide el número largo del enlace (sc); el corto que da
+// MHD como tracking_number no sirve. Fechas en UTC de verdad (16:38 en la página = 15:38Z). EV99353: «Entregado»
+// (código 2100, delivery_location RECIPIENT) el 25-11 a las 16:38, que la IA no podía ver.
+const CTT_CODIGOS: Record<string, EstadoEntrega> = { "0000": "en_preparacion", "1000": "en_transito", "1500": "en_reparto", "2100": "entregado" };
+export type EventoCtt = { code?: string | null; description?: string | null; type?: string | null; event_date?: string | null };
+export function lecturaCtt(respuesta: { data?: { shipping_history?: { events?: EventoCtt[] | null } | null; destin_name?: string | null } | null } | null): LecturaEntrega | null {
+  const eventos = (respuesta?.data?.shipping_history?.events ?? []).flatMap((evento) => {
+    const fecha = evento.event_date ? new Date(evento.event_date) : null;
+    return fecha && !Number.isNaN(fecha.getTime()) && (evento.type ?? "STATUS") === "STATUS" ? [{ evento, fecha: fecha.toISOString() }] : [];
+  });
+  const ultimo = eventos.sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1);
+  if (!ultimo) return null;
+  const texto = ultimo.evento.description ?? ultimo.evento.code ?? "";
+  return { estado: CTT_CODIGOS[ultimo.evento.code ?? ""] ?? estadoDeTexto(texto), texto, fecha: ultimo.fecha, lugar: respuesta?.data?.destin_name ?? null };
+}
+export function numeroCtt(enlace: string | null | undefined) {
+  try { return enlace ? new URL(enlace).searchParams.get("sc")?.trim() || null : null; } catch { return null; }
+}
+export async function leerCtt(numero: string, { timeoutMs = 20_000 } = {}) {
+  const respuesta = await fetch(`https://wct.cttexpress.com/p_track_redis_v2.php?sc=${encodeURIComponent(numero)}`, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" } });
+  if (!respuesta.ok) throw new Error(`La consulta de CTT Express respondió HTTP ${respuesta.status}.`);
+  return lecturaCtt(await respuesta.json().catch(() => null));
 }
 
 // Página y API juntas: entregado si lo dice cualquiera (primero la página); si no, la página; sin página entendida, la API.
