@@ -398,7 +398,7 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // lectura de /stocks; si no está, el del listado. Sin precio tachado (no es oferta: la oferta es la etiqueta).
   const [{ data: stockRow, error: stockError }, { data: listed, error: listedError }] = await Promise.all([
     deps.db.from("mhd_catalog_stock").select("stock").eq("codigo", product.codigo).maybeSingle(),
-    deps.db.from("mhd_catalog_products").select("pvp,stock").eq("codigo", product.codigo).maybeSingle(),
+    deps.db.from("mhd_catalog_products").select("pvp,stock,titulo").eq("codigo", product.codigo).maybeSingle(),
   ]);
   if (stockError) throw stockError;
   if (listedError) throw listedError;
@@ -416,7 +416,8 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // traer (se reactivan y se les quita la redirección, abajo). En borrador solo lo que tiene algo pendiente: la cola de
   // revisión o «Avisar a MHD» (hasta que se decida qué hacer con ellos). Un producto que ya estaba activo sigue activo.
   // Excepción: los reacondicionados, siempre en borrador, también si ya estaban activos (refurbished.ts).
-  const refurbished = keepRefurbishedInDraft(placement.familia, placement.familyTitle, product.family.subfamilyName);
+  // También por el título de MHD o el de la tienda: MHD mete algunos en subfamilias normales (2026-11-26).
+  const refurbished = keepRefurbishedInDraft(placement.familia, placement.familyTitle, product.family.subfamilyName, listed?.titulo, shop.title);
   if (refurbished) t.event("aviso", "Estado", "Reacondicionado: se queda en borrador hasta que se decida su grado y su garantía.");
   const status = refurbished ? "DRAFT" : existing?.status === "ACTIVE" ? "ACTIVE" : reviewPending || decision?.status === "avisar_mhd" ? "DRAFT" : "ACTIVE";
   // También se filtran las de la prueba guardada: las procesadas antes del 27-10 traen las de categoría del árbol viejo
