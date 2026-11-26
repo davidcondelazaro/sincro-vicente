@@ -596,6 +596,20 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   037 CIUDAD - 19/11/2026 10:41») y ON TIME (Alertran: la primera visita redirige y da
   una cookie; tras «Tracking», fecha, hora, estado y delegación). La página se lee como
   un navegador sencillo, sin JavaScript (unos 200-350 ms).
+- **API de ON TIME como segunda opinión (26-11-2026):** claves de David en
+  `ONTIME_API_KEY`, `ONTIME_API_USER` y `ONTIME_API_PASSWORD` (`.env.local` y Vercel,
+  producción). Se consulta `GET https://clientes.ontime.es/ords/core/v1/shipments/{número}/{cp}/tracking`
+  (developer.ontime.es) con el `zip_code` que da MHD con el seguimiento (en la recogida,
+  el de la tienda). Ve los envíos de la cuenta de MHD (`cliente=04148042`).
+  Comparada con la página en los 6 pedidos ON TIME: las entregas de EV99345 y EV99344-2
+  coinciden al minuto; en EV99354 iba por delante; pero en EV99352 no tenía la
+  «Entregada movil» de la página 6 h después (se quedó en «En Reparto»). Por eso:
+  **entregado si lo dice la página o la API; si no, manda la página; si la página no se
+  entiende o no carga, la API en vez de la IA** (fuente `api`). Sus fechas son hora de
+  Madrid aunque lleven «Z». «Caducado punto proximity» (CPCE) es el «En transito» de la
+  página; sale «Incidencia» (INCI) en envíos sin incidencia en la página. Un fallo de la
+  API no para nada; si no es 404, aviso (una vez al día). EV99350 da 404: su número
+  `26157412` tampoco existe en la API.
 - **Transportista nuevo:** lo lee la IA (Haiku, esfuerzo bajo, respuesta con esquema:
   estado, fecha, `seguro`, resumen) **solo si el texto de la página ha cambiado** desde
   la última vez (`page_hash`). Se avisa a David para añadirle lectura fija. Si un

@@ -4,6 +4,7 @@
 //   la pide) y la deja en líneas de texto.
 // - LECTORES: lectura fija de los transportistas conocidos (TDN, ON TIME), sin IA. Un transportista nuevo lo lee la IA
 //   (mhd-order-delivery.ts).
+// - leerOnTimeApi / lecturaOnTimeApi: la API de ON TIME (developer.ontime.es), segunda opinión de su página (26-11-2026).
 // - debeMirarEntrega: nunca antes de 24 h desde el «Enviado» de MHD; a los 10 días se deja de mirar.
 
 export type EstadoEntrega = "entregado" | "en_reparto" | "en_transito" | "en_preparacion" | "incidencia" | "desconocido";
@@ -19,10 +20,10 @@ export function debeMirarEntrega(input: { enviadoAt: string | null; ahora: Date;
 }
 
 // Hora de Madrid de la página (fecha y hora sueltas) → instante ISO
-export function madridAIso(anio: number, mes: number, dia: number, hora: number, minuto: number) {
-  const comoUtc = Date.UTC(anio, mes - 1, dia, hora, minuto);
-  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(comoUtc)).map((parte) => [parte.type, parte.value]));
-  const enMadrid = Date.UTC(Number(partes.year), Number(partes.month) - 1, Number(partes.day), Number(partes.hour), Number(partes.minute));
+export function madridAIso(anio: number, mes: number, dia: number, hora: number, minuto: number, segundo = 0) {
+  const comoUtc = Date.UTC(anio, mes - 1, dia, hora, minuto, segundo);
+  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(comoUtc)).map((parte) => [parte.type, parte.value]));
+  const enMadrid = Date.UTC(Number(partes.year), Number(partes.month) - 1, Number(partes.day), Number(partes.hour), Number(partes.minute), Number(partes.second));
   return new Date(comoUtc - (enMadrid - comoUtc)).toISOString();
 }
 
@@ -99,6 +100,47 @@ function leerOnTime(lineas: string[]): LecturaEntrega | null {
   const mes = fecha ? MESES.indexOf(fecha[2]) + 1 : 0;
   if (!fecha || !hora || !texto || !mes) return null;
   return { estado: estadoDeTexto(texto), texto, fecha: madridAIso(Number(fecha[3]), mes, Number(fecha[1]), Number(hora[1]), Number(hora[2])), lugar: lineas[inicio + 4] ?? null };
+}
+
+// API de ON TIME (26-11-2026). Pide el número de envío y el código postal de destino (el zip_code que da MHD con el
+// seguimiento; en la recogida, el de la tienda). Comparada con la página en 6 pedidos: las entregas coinciden al minuto y a
+// veces va por delante, pero en EV99352 no tenía la «Entregada movil» de la página 6 h después. Por eso es segunda
+// opinión: manda la página, salvo que la API diga entregado o que la página no se entienda.
+// Sus fechas son hora de Madrid aunque lleven «Z» (11:42 en la página = «2026-11-26T11:42:25» en la API).
+// Estados vistos: «Caducado punto proximity» (CPCE) sale a la misma hora que el «En transito» de la página; «Incidencia»
+// (INCI) sale en envíos sin incidencia en la página.
+const ONTIME_TMS: Record<string, EstadoEntrega> = { ALTA: "en_preparacion", COMP: "en_transito", COLE: "en_transito", LLEG: "en_transito", CPCE: "en_transito", REPA: "en_reparto", EAGE: "entregado", INCI: "incidencia" };
+export type EventoOnTime = { date?: string | null; statusCode?: number | null; statusName?: string | null; tmsStatusCode?: string | null; tmsStatusName?: string | null };
+export function lecturaOnTimeApi(respuesta: { events?: EventoOnTime[] | null } | null): LecturaEntrega | null {
+  const conFecha = (respuesta?.events ?? []).flatMap((evento) => {
+    const partes = evento.date?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+    return partes ? [{ evento, fecha: madridAIso(...(partes.slice(1, 6).map(Number) as [number, number, number, number, number]), Number(partes[6] ?? 0)) }] : [];
+  });
+  const ultimo = conFecha.sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1);
+  if (!ultimo) return null;
+  const { evento, fecha } = ultimo;
+  const texto = evento.statusName ?? evento.tmsStatusName ?? evento.tmsStatusCode ?? "";
+  const estado = evento.statusCode === 4 ? "entregado" : ONTIME_TMS[(evento.tmsStatusCode ?? "").toUpperCase()] ?? estadoDeTexto(texto);
+  return { estado, texto, fecha, lugar: null };
+}
+export async function leerOnTimeApi(input: { numero: string; cp: string; clave: string; usuario?: string; contrasena?: string; base?: string; timeoutMs?: number }) {
+  const base = input.base ?? "https://clientes.ontime.es/ords/core";
+  const respuesta = await fetch(`${base}/v1/shipments/${encodeURIComponent(input.numero)}/${encodeURIComponent(input.cp)}/tracking`, {
+    cache: "no-store", signal: AbortSignal.timeout(input.timeoutMs ?? 20_000),
+    headers: { "X-Api-Key": input.clave, Accept: "application/json", ...(input.usuario ? { Authorization: `Basic ${Buffer.from(`${input.usuario}:${input.contrasena ?? ""}`).toString("base64")}` } : {}) },
+  });
+  const cuerpo = await respuesta.json().catch(() => null) as { errorCode?: string; message?: string; events?: EventoOnTime[] } | null;
+  if (!respuesta.ok) throw new Error(`La API de ON TIME respondió HTTP ${respuesta.status}${cuerpo?.errorCode ? ` (${cuerpo.errorCode})` : ""}.`);
+  return lecturaOnTimeApi(cuerpo);
+}
+
+// Página y API juntas: entregado si lo dice cualquiera (primero la página); si no, la página; sin página entendida, la API.
+// null: ninguna sirve (pasa a la IA).
+export function elegirLectura(pagina: LecturaEntrega | null, api: LecturaEntrega | null): { lectura: LecturaEntrega; fuente: "lectura" | "api" } | null {
+  if (pagina?.estado === "entregado") return { lectura: pagina, fuente: "lectura" };
+  if (api?.estado === "entregado") return { lectura: api, fuente: "api" };
+  if (pagina) return { lectura: pagina, fuente: "lectura" };
+  return api ? { lectura: api, fuente: "api" } : null;
 }
 
 // Por carrier_code de MHD. Si un conocido no se puede leer (ha cambiado su página), lo lee la IA y se avisa.

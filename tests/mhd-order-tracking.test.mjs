@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accionEnShopify, debeMirarEntrega, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, madridAIso } from "../src/lib/mhd-order-tracking.ts";
+import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaOnTimeApi, madridAIso } from "../src/lib/mhd-order-tracking.ts";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas). Páginas inventadas con la forma de las reales.
 
@@ -71,4 +71,35 @@ test("a domicilio: evento «Entregado» en el envío; sin envío marcado se espe
   assert.deepEqual(accionEnShopify({ displayFulfillmentStatus: "FULFILLED", fulfillmentOrders: { nodes: [domicilio] }, fulfillments: [envio(["IN_TRANSIT"])] }), { tipo: "entregado", ids: ["f1"] });
   assert.equal(accionEnShopify({ displayFulfillmentStatus: "UNFULFILLED", fulfillmentOrders: { nodes: [{ ...domicilio, status: "OPEN" }] }, fulfillments: [] }).tipo, "esperar");
   assert.equal(accionEnShopify({ displayFulfillmentStatus: "FULFILLED", fulfillmentOrders: { nodes: [domicilio] }, fulfillments: [envio(["DELIVERED"])] }).tipo, "ya_hecho");
+});
+
+// Respuestas reales de la API de ON TIME del 26-11-2026 (EV99345, EV99352, EV99349)
+test("API de ON TIME: el último evento, con la hora de Madrid", () => {
+  const ev99345 = { events: [
+    { date: "2026-11-18T11:08:45", statusCode: 0, statusName: "Documentado", tmsStatusCode: "ALTA" },
+    { date: "2026-11-18T22:59:38", statusCode: 21, statusName: "Caducado punto proximity", tmsStatusCode: "CPCE" },
+    { date: "2026-11-20T12:03:46", statusCode: 4, statusName: "Entregado", tmsStatusCode: "EAGE" },
+    { date: "2026-11-20T08:08:26", statusCode: 2, statusName: "En Reparto", tmsStatusCode: "REPA" },
+  ] };
+  assert.deepEqual(lecturaOnTimeApi(ev99345), { estado: "entregado", texto: "Entregado", fecha: "2026-11-20T11:03:46.000Z", lugar: null });
+  const ev99352 = { events: [
+    { date: "2026-11-25T12:50:33", statusCode: 3, statusName: "Incidencia", tmsStatusCode: "INCI" },
+    { date: "2026-11-26T11:42:25", statusCode: 2, statusName: "En Reparto", tmsStatusCode: "REPA" },
+  ] };
+  assert.equal(lecturaOnTimeApi(ev99352).estado, "en_reparto");
+  assert.equal(lecturaOnTimeApi({ events: [{ date: "2026-11-26T20:59:35", statusCode: 21, statusName: "Caducado punto proximity", tmsStatusCode: "CPCE" }] }).estado, "en_transito");
+  assert.equal(lecturaOnTimeApi({ events: [] }), null);
+  assert.equal(lecturaOnTimeApi(null), null);
+});
+
+test("página y API: entregado si lo dice cualquiera; si no, manda la página", () => {
+  const entregada = { estado: "entregado", texto: "Entregada movil", fecha: "2026-11-26T16:22:00.000Z", lugar: "Cim valles" };
+  const reparto = { estado: "en_reparto", texto: "En Reparto", fecha: "2026-11-26T10:42:25.000Z", lugar: null };
+  const incidencia = { estado: "incidencia", texto: "Incidencia", fecha: "2026-11-26T10:00:00.000Z", lugar: null };
+  const transito = { estado: "en_transito", texto: "En transito", fecha: "2026-11-25T20:00:00.000Z", lugar: "Sevilla" };
+  assert.deepEqual(elegirLectura(entregada, reparto), { lectura: entregada, fuente: "lectura" }); // EV99352
+  assert.deepEqual(elegirLectura(reparto, { ...entregada, lugar: null }), { lectura: { ...entregada, lugar: null }, fuente: "api" });
+  assert.deepEqual(elegirLectura(transito, incidencia), { lectura: transito, fuente: "lectura" });
+  assert.deepEqual(elegirLectura(null, reparto), { lectura: reparto, fuente: "api" });
+  assert.equal(elegirLectura(null, null), null);
 });

@@ -145,7 +145,7 @@ function OrderHistory({ name }: { name: string }) {
     {delivery && <section className="rounded-lg bg-sky-50 p-3 text-sky-950">
       <h4 className="font-semibold">Entrega según el transportista</h4>
       <p className="mt-1">{delivery.carrier_name ?? delivery.carrier_code ?? "Transportista"}{delivery.tracking_number ? ` · ${delivery.tracking_number}` : ""}{delivery.carrier_url && <> · <a href={delivery.carrier_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">ver seguimiento</a></>}</p>
-      <p className="mt-1"><span className="font-medium">{ESTADO_ENTREGA[delivery.estado ?? ""] ?? "Sin leer todavía"}</span>{delivery.estado_texto ? ` («${delivery.estado_texto}»)` : ""}{delivery.estado_fecha ? ` · ${date(delivery.estado_fecha)}` : ""}{delivery.fuente ? ` · leído ${delivery.fuente === "ia" ? "con IA" : "sin IA"}` : ""}</p>
+      <p className="mt-1"><span className="font-medium">{ESTADO_ENTREGA[delivery.estado ?? ""] ?? "Sin leer todavía"}</span>{delivery.estado_texto ? ` («${delivery.estado_texto}»)` : ""}{delivery.estado_fecha ? ` · ${date(delivery.estado_fecha)}` : ""}{delivery.fuente ? ` · leído ${delivery.fuente === "ia" ? "con IA" : delivery.fuente === "api" ? "en la API del transportista" : "sin IA"}` : ""}</p>
       {delivery.resultado && <p className="mt-1">{RESULTADO_ENTREGA[delivery.resultado] ?? delivery.resultado}{delivery.resultado_at ? ` · ${date(delivery.resultado_at)}` : ""}</p>}
       {delivery.error && <p className="mt-1 text-amber-800">{delivery.error}</p>}
       <p className="mt-1 text-xs text-sky-800">Enviado por MHD {delivery.enviado_at ? date(delivery.enviado_at) : "—"} · mirado {delivery.checks} {delivery.checks === 1 ? "vez" : "veces"}{delivery.last_checked_at ? `, la última ${date(delivery.last_checked_at)}` : ""}{delivery.ai_calls ? ` · ${delivery.ai_calls} con IA` : ""}</p>
@@ -171,8 +171,8 @@ function eventoTexto({ kind, detail }: OrderEvent) {
     case "envio_revisar": return `Envío sin marcar, revisar: ${d.motivo ?? ""}`;
     case "factura_shopify": return "Factura de MHD guardada en Shopify";
     case "cancelado_shopify": return `Cancelado en Shopify por cancelación en MHD #${d.mhd ?? "—"}`;
-    case "entregado": return `Entregado según ${d.transportista ?? "el transportista"}${d.fecha ? ` el ${date(String(d.fecha))}` : ""} · evento «Entregado» en Shopify${d.fuente === "ia" ? " (leído con IA)" : ""}`;
-    case "listo_recoger": return `Llegado a la tienda${d.fecha ? ` el ${date(String(d.fecha))}` : ""} · «Listo para recoger» en Shopify, aviso al cliente${d.fuente === "ia" ? " (leído con IA)" : ""}`;
+    case "entregado": return `Entregado según ${d.transportista ?? "el transportista"}${d.fecha ? ` el ${date(String(d.fecha))}` : ""} · evento «Entregado» en Shopify${d.fuente === "ia" ? " (leído con IA)" : d.fuente === "api" ? " (según la API del transportista)" : ""}`;
+    case "listo_recoger": return `Llegado a la tienda${d.fecha ? ` el ${date(String(d.fecha))}` : ""} · «Listo para recoger» en Shopify, aviso al cliente${d.fuente === "ia" ? " (leído con IA)" : d.fuente === "api" ? " (según la API del transportista)" : ""}`;
     case "entrega_revisar": return `Entrega a revisar: ${d.motivo ?? ""}`;
     case "error": return `Error (${d.proceso ?? "proceso"}): ${d.texto ?? ""}`;
     default: return kind;

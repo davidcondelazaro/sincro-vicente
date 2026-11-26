@@ -6,7 +6,7 @@ import { enviadoEnMhd, horaEnMadrid, type Seguimiento } from "@/lib/mhd-order-au
 import { orderAlert, orderSettings } from "@/lib/mhd-order-auto";
 import { logOrderEvent } from "@/lib/mhd-order-events";
 import { shopify } from "@/lib/mhd-order-fulfill";
-import { accionEnShopify, debeMirarEntrega, enviadoDesde, LECTORES, madridAIso, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
+import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, LECTORES, leerOnTimeApi, madridAIso, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas, 20-11-2026). Cada hora de 8 a 21 (Madrid),
 // con el interruptor pedidos_entrega_auto_activo:
@@ -14,6 +14,8 @@ import { accionEnShopify, debeMirarEntrega, enviadoDesde, LECTORES, madridAIso, 
 //   10 días sin entregar se deja de mirar y se avisa.
 // - TDN y ON TIME se leen sin IA. Un transportista nuevo lo lee Haiku, y solo si la página ha cambiado desde la
 //   última vez (huella del texto). Solo se actúa si la IA lo tiene claro; si no, aviso.
+// - ON TIME se consulta además en su API (ONTIME_API_KEY, con el código postal que da MHD), como segunda opinión:
+//   entregado si lo dice la página o la API; si no, manda la página; si la página no se entiende, la API en vez de la IA.
 // - Entregado + recogida en tienda → se transfiere a la tienda elegida y «Listo para recoger» en Shopify, que manda el correo al cliente. La recogida por
 //   el cliente se marca a mano.
 // - Entregado + domicilio → evento «Entregado» en el envío de Shopify (aviso al cliente de Shopify). Pide el permiso
@@ -26,9 +28,20 @@ const HORARIO = { desde: 8, hasta: 21 }; // ambas incluidas
 const DAY = 24 * 60;
 const huella = (lineas: string[]) => createHash("sha256").update(lineas.join("\n")).digest("hex").slice(0, 16);
 
+// API de ON TIME: solo con clave y código postal. Un fallo no para nada: se apunta y se sigue con la página.
+async function lecturaApi(codigo: string, numero: string, cp: string | null | undefined) {
+  const clave = process.env.ONTIME_API_KEY?.trim();
+  if (codigo !== "ONTIME" || !clave || !cp?.trim()) return { lectura: null, error: null };
+  try {
+    return { lectura: await leerOnTimeApi({ numero, cp: cp.trim(), clave, usuario: process.env.ONTIME_API_USER?.trim() || undefined, contrasena: process.env.ONTIME_API_PASSWORD?.trim() || undefined }), error: null };
+  } catch (caught) {
+    return { lectura: null, error: caught instanceof Error ? caught.message : String(caught) };
+  }
+}
+
 type Fila = {
   id: string; mhd_order_id: number; mhd_status: string | null; mhd_status_updated_at: string | null;
-  mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: (Seguimiento & { carrier_code?: string | null })[]; arr_estados?: { estado?: string | null; fecha?: number | string | null }[] } | null;
+  mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: (Seguimiento & { carrier_code?: string | null; zip_code?: string | null })[]; arr_estados?: { estado?: string | null; fecha?: number | string | null }[] } | null;
   order: { id: string; shopify_order_id: string; shopify_order_name: string; cancelled_at: string | null } | null;
 };
 type Entrega = { id: string; export_id: string; page_hash: string | null; checks: number; ai_calls: number; resultado: string | null; estado: string | null };
@@ -168,12 +181,20 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
 
     try {
       resultado.mirados += 1;
-      const pagina = await leerPaginaSeguimiento(campos.carrier_url);
+      const api = await lecturaApi(codigo, campos.tracking_number, seg.zip_code);
+      if (api.error && !/HTTP 404/.test(api.error) && !simulacion) await orderAlert(db, { key: "pedidos:ontime-api", quietMinutes: DAY, subject: "La API de ON TIME no responde bien", lines: [`Al mirar el pedido ${nombre}: ${api.error}`, "Se sigue leyendo la página de seguimiento. Si es la clave (HTTP 401 o 403), revisar ONTIME_API_KEY en Vercel."] });
+      let pagina: Awaited<ReturnType<typeof leerPaginaSeguimiento>>;
+      try { pagina = await leerPaginaSeguimiento(campos.carrier_url); } catch (caida) {
+        if (!api.lectura) throw caida; // sin página ni API: error, como antes
+        pagina = { url: campos.carrier_url, lineas: [] };
+      }
       const marca = huella(pagina.lineas);
-      let lectura = LECTORES[codigo]?.(pagina.lineas) ?? null;
-      let fuente: "lectura" | "ia" = "lectura";
+      const elegida = elegirLectura(LECTORES[codigo]?.(pagina.lineas) ?? null, api.lectura);
+      let lectura = elegida?.lectura ?? null;
+      let fuente: "lectura" | "ia" | "api" = elegida?.fuente ?? "lectura";
       let seguro = true;
       let iaLlamadas = previa?.ai_calls ?? 0;
+      if (fuente === "api" && LECTORES[codigo] && !LECTORES[codigo](pagina.lineas)) await orderAlert(db, { key: `pedidos:lector-roto:${codigo}`, quietMinutes: DAY, subject: `La página de seguimiento de ${seg.carrier_name ?? codigo} ha cambiado`, lines: [`La lectura fija de ${codigo} no ha entendido la página del pedido ${nombre} (o no ha cargado); se ha usado la API.`, `Enlace: ${campos.carrier_url}`] });
       if (!lectura) {
         // Transportista nuevo, o uno conocido cuya página ha cambiado: IA, solo si el texto es distinto al de la última vez
         if (previa?.page_hash === marca) { await guardar({ ...campos, checks: (previa.checks ?? 0) + 1, last_checked_at: ahora.toISOString() }); continue; }
@@ -184,7 +205,7 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
         else if (LECTORES[codigo]) await orderAlert(db, { key: `pedidos:lector-roto:${codigo}`, quietMinutes: DAY, subject: `La página de seguimiento de ${seg.carrier_name ?? codigo} ha cambiado`, lines: [`La lectura fija de ${codigo} no ha entendido la página del pedido ${nombre}; la ha leído la IA.`, `Enlace: ${campos.carrier_url}`] });
       }
       const estadoCampos = { ...campos, estado: lectura.estado, estado_texto: lectura.texto, estado_fecha: lectura.fecha, fuente, page_hash: marca, checks: (previa?.checks ?? 0) + 1, ai_calls: iaLlamadas, last_checked_at: ahora.toISOString(), error: null };
-      resultado.detalle.push({ pedido: nombre, transportista: codigo || seg.carrier_name, fuente, estado: lectura.estado, texto: lectura.texto, fecha: lectura.fecha, seguro });
+      resultado.detalle.push({ pedido: nombre, transportista: codigo || seg.carrier_name, fuente, estado: lectura.estado, texto: lectura.texto, fecha: lectura.fecha, seguro, ...(api.lectura || api.error ? { api: api.lectura ? `${api.lectura.estado} · ${api.lectura.texto} · ${api.lectura.fecha}` : api.error } : {}) });
 
       if (lectura.estado === "incidencia") { await revisar(`El transportista indica una incidencia: «${lectura.texto}».`, estadoCampos); continue; }
       if (lectura.estado !== "entregado") { await guardar(estadoCampos); continue; }
