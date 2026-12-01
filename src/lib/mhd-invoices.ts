@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail, type SendResult } from "@/lib/email";
+import { orderRefMetafields, type OrderRefInShopify } from "@/lib/mhd-order-ref";
 
 // Facturas de MHD para el cliente (docs/PEDIDOS_MHD_FASE_1.md › Facturas en Shopify y correo de factura):
 // - El metacampo de pedido mhd.facturas (JSON [{ url, nombre }]) lo leen la «Confirmación de envío» de Shopify, Elvi y
@@ -24,6 +25,13 @@ export function toShopifyInvoices(invoices: { url_factura: string; nombre_factur
   return invoices.map((invoice) => ({ url: invoice.url_factura, nombre: invoice.nombre_factura }));
 }
 export const sameInvoices = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// Número de MHD en el pedido (src/lib/mhd-order-ref.ts): mhd.pedido y mhd.pedido_url
+export async function writeOrderRefToShopify(shopifyOrderId: string, ref: OrderRefInShopify) {
+  const data = await shopify<{ metafieldsSet: { userErrors: { message: string }[] } }>(`mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`,
+    { m: orderRefMetafields(shopifyOrderId, ref) });
+  if (data.metafieldsSet.userErrors.length) throw new Error(`Shopify no guardó el número de MHD: ${data.metafieldsSet.userErrors.map((item) => item.message).join("; ")}`);
+}
 
 export async function writeInvoicesToShopify(shopifyOrderId: string, invoices: ShopifyInvoice[]) {
   const data = await shopify<{ metafieldsSet: { userErrors: { message: string }[] } }>(`mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`,

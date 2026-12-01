@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildMhdProductLines, direccionDeExportacion, estadoDeEnvio, pedidoSinEnvio, precioNetoUnitario, puntoDeRecogida, type PedidoConEntrega } from "@/lib/mhd-order-lines";
-import { sameInvoices, sendPendingInvoiceEmails, toShopifyInvoices, writeInvoicesToShopify } from "@/lib/mhd-invoices";
+import { sameInvoices, sendPendingInvoiceEmails, toShopifyInvoices, writeInvoicesToShopify, writeOrderRefToShopify } from "@/lib/mhd-invoices";
+import { orderRef, sameOrderRef } from "@/lib/mhd-order-ref";
 import { mhdApiUrl, mhdConfigFromEnv, mhdFetch } from "@/lib/mhd-importer/sources";
 import { invoicesFrom, trackingFrom, type MhdOrderData } from "@/lib/mhd-order-status";
 import { debeCancelarEnShopify, otrosVigentes, type MhdFoundOrder } from "@/lib/mhd-order-reconcile";
@@ -174,7 +175,7 @@ export async function syncShopifyOrders(db: SupabaseClient, ownerId: string, pro
 export async function refreshMhdStatuses(db: SupabaseClient) {
   const { data: exports, error: exportsError } = await db
     .from("mhd_order_exports")
-    .select("id,mhd_order_id,mhd_reference_web,mhd_status,mhd_status_payload,order:shopify_mhd_orders(shopify_order_id,shopify_order_name,cancelled_at)")
+    .select("id,mhd_order_id,mhd_transaction_id,mhd_reference_web,mhd_status,mhd_status_payload,order:shopify_mhd_orders(shopify_order_id,shopify_order_name,cancelled_at)")
     .eq("status", "exported")
     .not("mhd_order_id", "is", null);
   if (exportsError) throw new Error("No se pudieron cargar los pedidos exportados.");
@@ -187,6 +188,9 @@ export async function refreshMhdStatuses(db: SupabaseClient) {
   // MHD a veces tarda más de 20 s unos segundos seguidos: se reintenta una vez antes de dar error. Como mucho
   // 3 reintentos por lectura, para que una caída de MHD no alargue la tarea más allá de su tiempo máximo.
   let retriesLeft = 3;
+  // Número de MHD en Shopify: como mucho 40 escrituras por pasada, para que el primer relleno de los pedidos ya
+  // exportados no alargue la tarea; el resto va en las siguientes (cada 10 min).
+  let refWritesLeft = 40;
   const readOrder = async (mhdOrderId: number) => {
     try {
       return await mhdOrdersFetch(`/orders/${mhdOrderId}`, { timeoutMs: 20_000 });
@@ -211,7 +215,7 @@ export async function refreshMhdStatuses(db: SupabaseClient) {
       const latest = received.sort((a, b) => (b.occurred_at ?? "").localeCompare(a.occurred_at ?? ""))[0];
       const currentStatus = body.data.estado_cliente ?? latest?.status ?? item.mhd_status;
       const invoices = invoicesFrom(body.data);
-      const previous = (item.mhd_status_payload ?? {}) as { facturas_en_shopify?: unknown; cancelacion_shopify?: unknown };
+      const previous = (item.mhd_status_payload ?? {}) as { facturas_en_shopify?: unknown; cancelacion_shopify?: unknown; pedido_en_shopify?: unknown };
       let invoicesInShopify = previous.facturas_en_shopify ?? null;
       const shopifyInvoices = toShopifyInvoices(invoices);
       const shopifyOrder = item.order as unknown as { shopify_order_id: string; shopify_order_name: string; cancelled_at: string | null } | null;
@@ -238,11 +242,25 @@ export async function refreshMhdStatuses(db: SupabaseClient) {
           errors.push(`Pedido MHD #${item.mhd_order_id}: ${error instanceof Error ? error.message : "no se guardaron las facturas en Shopify."}`);
         }
       }
+      // Número de MHD en el pedido de Shopify (src/lib/mhd-order-ref.ts), solo si cambia respecto a lo último escrito
+      let refInShopify = previous.pedido_en_shopify ?? null;
+      const ref = orderRef(item.mhd_order_id, item.mhd_transaction_id ?? (body.data as { id_transaccion?: string | null }).id_transaccion);
+      if (ref && shopifyOrderId && !sameOrderRef(refInShopify, ref) && refWritesLeft > 0) {
+        refWritesLeft -= 1;
+        try {
+          await writeOrderRefToShopify(shopifyOrderId, ref);
+          refInShopify = ref;
+        } catch (error) {
+          errors.push(`Pedido MHD #${item.mhd_order_id}: ${error instanceof Error ? error.message : "no se guardó el número de MHD en Shopify."}`);
+        }
+      }
       const statusPayload = {
         estado_cliente: body.data.estado_cliente ?? null, id_estado_cliente: body.data.id_estado_cliente ?? null, arr_estados: body.data.arr_estados ?? [],
         seguimiento: trackingFrom(body.data), facturas: invoices,
         // Última lista escrita en el metacampo mhd.facturas del pedido de Shopify
         facturas_en_shopify: invoicesInShopify,
+        // Último número de MHD escrito en mhd.pedido y mhd.pedido_url del pedido de Shopify: { id, numero }
+        pedido_en_shopify: refInShopify,
         // Cancelación en Shopify de un pedido cancelado en MHD: { at, ok, job, error }. Se intenta una sola vez.
         cancelacion_shopify: cancellation,
         // Respuesta completa de MHD tal como llega, para no perder ningún campo que añadan

@@ -276,6 +276,25 @@ mostrarlas en la cuenta del cliente queda para una extensión de app.
 El seguimiento sigue sin escribirse en Shopify desde aquí: va con «Marcar como
 enviado».
 
+**Número de MHD en Shopify (1-12-2026, David: «queremos ese dato… llevarlo a
+Shopify y al helpdesk»).** Código en `src/lib/mhd-order-ref.ts`. Cada lectura de
+estados (`refreshMhdStatuses`) escribe en el pedido de Shopify:
+
+- `mhd.pedido` («MHD · Pedido», texto, **filtrable**): el número que conoce la
+  gente, `id_transaccion` (W261201064220). Filtrable para buscar pedidos por él
+  en el admin de Shopify y desde el helpdesk (`metafields.mhd.pedido:…`).
+- `mhd.pedido_url` («MHD · Ver pedido», enlace): la ficha en el panel de MHD con
+  el id interno, `https://www.mihogardigital.es/panel/#/pedidos/64220`.
+
+Como las facturas: solo si cambia respecto a lo último escrito
+(`mhd_status_payload.pedido_en_shopify`, `{ id, numero }`), sin leer Shopify.
+Al reexportar un pedido se borra ese registro y se escriben los números nuevos.
+Los pedidos ya exportados se rellenan solos en las primeras pasadas: como mucho
+40 escrituras por pasada para no alargar la tarea. Sin número W solo va el
+enlace. Las dos definiciones (fijadas en la ficha del pedido) las crea
+`node --env-file=.env.local scripts/crear-metacampos-pedido-mhd.mjs --aplicar`
+(sin `--aplicar` solo dice qué haría). Lo lee el helpdesk de Aligeria.
+
 **Factura en el correo de envío y correo de factura (4-11-2026).** Código en
 `src/lib/mhd-invoices.ts`.
 
