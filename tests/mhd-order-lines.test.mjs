@@ -238,14 +238,27 @@ test("portes rebajados: a mitad entre dos productos, en céntimos exactos", () =
 });
 
 test("rebajarPortes: decimales y unidades", () => {
-  assert.deepEqual(rebajarPortes([{ unidad: 999, cantidad: 1 }], 500), [500]);
-  assert.deepEqual(rebajarPortes([{ unidad: 999, cantidad: 1 }, { unidad: 1499, cantidad: 1 }], 1249), [500, 749]);
-  assert.deepEqual(rebajarPortes([{ unidad: 1000, cantidad: 3 }], 1500), [500]);
-  assert.equal(rebajarPortes([{ unidad: 1000, cantidad: 3 }], 1501), null); // 15,01 € no se divide entre 3 unidades
+  assert.deepEqual(rebajarPortes([{ unidad: 999, cantidad: 1 }], 500), { portes: [500], sobra: 0 });
+  assert.deepEqual(rebajarPortes([{ unidad: 999, cantidad: 1 }, { unidad: 1499, cantidad: 1 }], 1249), { portes: [500, 749], sobra: 0 });
+  assert.deepEqual(rebajarPortes([{ unidad: 1000, cantidad: 3 }], 1500), { portes: [500], sobra: 0 });
+  // 15,01 € no se divide entre 3 unidades: 5,00 por unidad y sobra 1 céntimo (a favor del cliente)
+  assert.deepEqual(rebajarPortes([{ unidad: 1000, cantidad: 3 }], 1501), { portes: [500], sobra: 1 });
   const mezcla = rebajarPortes([{ unidad: 1000, cantidad: 3 }, { unidad: 500, cantidad: 1 }], 1501); // la línea de 1 unidad absorbe los céntimos
-  assert.deepEqual(mezcla, [428, 217]);
-  assert.equal(mezcla[0] * 3 + mezcla[1], 1501);
+  assert.deepEqual(mezcla, { portes: [428, 217], sobra: 0 });
+  assert.equal(mezcla.portes[0] * 3 + mezcla.portes[1], 1501);
   assert.equal(rebajarPortes([{ unidad: 999, cantidad: 1 }], 1200), null); // cobrado más que las fichas
+});
+
+test("portes rebajados: todo de 2 en 2 y lo cobrado impar (EV99369): 1 céntimo menos a MHD, a favor del cliente", () => {
+  const conPortes = (sku, precio, porte) => ({ ...aparato, sku, quantity: 2, unitPrice: precio, payload: { ...aparato.payload, product: { metafield: { value: JSON.stringify({ gastos_envio_peninsula_particulares: porte }) } } } });
+  const lineas = [conPortes("10139284", "485.00", 34.99), conPortes("10026283", "327.00", 15.99), conPortes("10026080", "230.00", 15.99), conPortes("10086412", "536.00", 45.99), conPortes("10068865", "341.00", 38.99)];
+  const result = buildExacto({ lines: lineas, destination, shippingAmount: "100.29", totalCobrado: "3938.29" });
+  assert.equal(result.ok, true, result.reason);
+  const portes = result.productos.reduce((suma, p) => suma + Math.round(p.portes * 100) * p.cantidad, 0);
+  assert.equal(portes, 10028);
+  assert.match(result.warning, /303,90 € → 100,29 € \(a MHD van 100,28 €: 1 céntimo menos por redondeo, a favor del cliente\)/);
+  // Si además no cuadra el resto del pedido, se sigue bloqueando
+  assert.equal(buildExacto({ lines: lineas, destination, shippingAmount: "100.29", totalCobrado: "3938.30" }).ok, false);
 });
 
 test("portes: si se cobró más de lo que dicen las fichas, se bloquea", () => {

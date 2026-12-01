@@ -151,11 +151,14 @@ const euros = (cents: number) => `${(cents / 100).toFixed(2).replace(".", ",")} 
 // Reparte lo cobrado de portes (menos de lo que dicen las fichas) entre los productos, en proporción a su porte por unidad.
 // Todo en céntimos enteros: MHD recibe el porte por unidad y la suma de porte × unidades tiene que dar exactamente lo
 // cobrado. Primero se redondea hacia abajo y los céntimos que faltan se añaden de uno en uno a las líneas donde caben
-// (las de menos unidades primero). Si no se puede llegar exacto, null: el pedido se revisa a mano.
-export function rebajarPortes(lineas: { unidad: number; cantidad: number }[], cobradoCentimos: number): number[] | null {
+// (las de menos unidades primero). Si no se llega exacto porque todas las líneas llevan varias unidades (p. ej. 100,29 €
+// con todo de 2 en 2: siempre sale par), se quedan sin repartir esos céntimos, menos que las unidades de la línea más
+// pequeña, y MHD recibe esos céntimos menos: a favor del cliente (decisión de David, 1-12-2026, pedido EV99369).
+// Si sobra más que eso, null: el pedido se revisa a mano.
+export function rebajarPortes(lineas: { unidad: number; cantidad: number }[], cobradoCentimos: number): { portes: number[]; sobra: number } | null {
   const total = lineas.reduce((suma, linea) => suma + linea.unidad * linea.cantidad, 0);
   if (cobradoCentimos < 0 || cobradoCentimos > total) return null;
-  if (total === 0) return cobradoCentimos === 0 ? lineas.map(() => 0) : null;
+  if (total === 0) return cobradoCentimos === 0 ? { portes: lineas.map(() => 0), sobra: 0 } : null;
   const nuevos = lineas.map((linea) => Math.floor((linea.unidad * cobradoCentimos) / total));
   let resto = cobradoCentimos - lineas.reduce((suma, linea, index) => suma + nuevos[index] * linea.cantidad, 0);
   const orden = lineas.map((_, index) => index).filter((index) => lineas[index].unidad > 0).sort((a, b) => lineas[a].cantidad - lineas[b].cantidad);
@@ -171,7 +174,9 @@ export function rebajarPortes(lineas: { unidad: number; cantidad: number }[], co
       }
     }
   }
-  return resto === 0 ? nuevos : null;
+  if (resto === 0) return { portes: nuevos, sobra: 0 };
+  const menorCantidad = Math.min(...orden.map((index) => lineas[index].cantidad));
+  return orden.length && resto < menorCantidad ? { portes: nuevos, sobra: resto } : null;
 }
 
 export function buildMhdProductLines(input: {
@@ -256,19 +261,22 @@ export function buildMhdProductLines(input: {
   const portesCalculados = productos.reduce((total, producto) => total + centimos(producto.portes) * producto.cantidad, 0);
   const portesCobrados = centimos(input.shippingAmount);
   let portesRebajados: string | null = null;
+  let sobraPortes = 0; // Céntimos que no se pueden repartir por unidad: MHD recibe eso menos que lo cobrado
   if (portesCalculados !== portesCobrados) {
     // Cupón de envío (gratis o rebajado): se reparte la rebaja entre los productos con portes (decisión de David, 17-11-2026)
     const rebajados = portesCobrados < portesCalculados ? rebajarPortes(productos.map((producto) => ({ unidad: centimos(producto.portes), cantidad: producto.cantidad })), portesCobrados) : null;
     if (!rebajados) return { ok: false, reason: `Los portes por producto suman ${euros(portesCalculados)} y en Shopify se cobraron ${euros(portesCobrados)}` };
-    productos.forEach((producto, index) => { producto.portes = rebajados[index] / 100; });
-    portesRebajados = `Portes rebajados por descuento de envío: ${euros(portesCalculados)} → ${euros(portesCobrados)}`;
+    productos.forEach((producto, index) => { producto.portes = rebajados.portes[index] / 100; });
+    sobraPortes = rebajados.sobra;
+    portesRebajados = `Portes rebajados por descuento de envío: ${euros(portesCalculados)} → ${euros(portesCobrados)}`
+      + (sobraPortes ? ` (a MHD van ${euros(portesCobrados - sobraPortes)}: ${sobraPortes === 1 ? "1 céntimo" : `${sobraPortes} céntimos`} menos por redondeo, a favor del cliente)` : "");
   }
 
   // El total que recibe MHD (productos, servicios, garantías y portes) tiene que ser exactamente lo cobrado en Shopify.
   // Si no cuadra (cupón repartido con redondeo, líneas que no van a MHD, pedido editado…) no se exporta: se revisa a mano.
-  const totalMhd = productos.reduce((total, producto) => total + producto.cantidad * (centimos(producto.precio) + centimos(producto.precio_subida ?? 0) + centimos(producto.precio_instalacion ?? 0) + centimos(producto.precio_retirada ?? 0)), 0) + portesCobrados;
+  const totalMhd = productos.reduce((total, producto) => total + producto.cantidad * (centimos(producto.precio) + centimos(producto.precio_subida ?? 0) + centimos(producto.precio_instalacion ?? 0) + centimos(producto.precio_retirada ?? 0)), 0) + portesCobrados - sobraPortes;
   const totalShopify = centimos(input.totalCobrado);
-  if (totalMhd !== totalShopify) {
+  if (totalMhd + sobraPortes !== totalShopify) {
     return { ok: false, reason: `El pedido para MHD suma ${euros(totalMhd)} y en Shopify se cobraron ${euros(totalShopify)}: revisar antes de exportar` };
   }
 

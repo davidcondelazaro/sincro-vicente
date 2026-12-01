@@ -101,7 +101,7 @@ export async function tareaPedidos(db: SupabaseClient, now = new Date()) {
     .sort((a, b) => a.shopify_order_name.localeCompare(b.shopify_order_name));
   if (late.length && enHorarioLaboral(now)) {
     const lines = late.map((row) => `${row.shopify_order_name} · ${row.eligibility_status === "eligible" ? "listo para exportar" : `BLOQUEADO: ${row.eligibility_reason ?? "sin motivo"}`}${exportStatus(row) === "failed" ? " · el último intento falló" : ""}`);
-    await orderAlert(db, { key: `pedidos:sin-exportar:${hash(lines.join("|"))}`, quietMinutes: DAY, subject: `${late.length} ${late.length === 1 ? "pedido pagado sin exportar" : "pedidos pagados sin exportar"} a MHD`, lines: [`Llevan más de ${settings.avisoSinExportarHoras} h pagados y no están en MHD:`, ...lines] });
+    await orderAlert(db, { key: `pedidos:sin-exportar:${hash(lines.join("|"))}`, quietMinutes: DAY, subject: `${late.length} ${late.length === 1 ? "pedido pagado sin exportar" : "pedidos pagados sin exportar"} a MHD`, lines: [`Pagados y sin exportar a MHD, hechos hace más de ${settings.avisoSinExportarHoras} h (se cuenta desde que se hizo el pedido, no desde el pago):`, ...lines] });
   }
   return { traidos: fetched, pendientes: pending.length, exportados: exported, avisados: late.length, errors };
 }
