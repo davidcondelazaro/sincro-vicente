@@ -33,7 +33,8 @@ export function FacturasPage({ modo, email }: { modo: "equipo" | "tienda"; email
   const [buscando, setBuscando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ facturas: Factura[]; hayMas: boolean; buscado: string } | null>(null);
-  const [descargando, setDescargando] = useState<string | null>(null);
+  // Facturas que se están descargando: solo se desactiva el botón pulsado; los demás siguen disponibles.
+  const [descargando, setDescargando] = useState<string[]>([]);
   const [errorPdf, setErrorPdf] = useState<{ factura: string; error: string } | null>(null);
   const actual = CAMPOS.find((item) => item.value === campo)!;
 
@@ -54,7 +55,7 @@ export function FacturasPage({ modo, email }: { modo: "equipo" | "tienda"; email
   }
 
   async function descargar(factura: string) {
-    setDescargando(factura); setErrorPdf(null);
+    setDescargando((lista) => [...lista, factura]); setErrorPdf(null);
     try {
       const response = await fetch(`/api/facturas/pdf?factura=${encodeURIComponent(factura)}`, { cache: "no-store" });
       if (response.status === 401) { router.replace("/login?next=/facturas"); return; }
@@ -66,13 +67,13 @@ export function FacturasPage({ modo, email }: { modo: "equipo" | "tienda"; email
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (caught) {
       setErrorPdf({ factura, error: caught instanceof Error ? caught.message : "No se pudo descargar el PDF." });
-    } finally { setDescargando(null); }
+    } finally { setDescargando((lista) => lista.filter((item) => item !== factura)); }
   }
 
-  const boton = (factura: Factura) => <button type="button" onClick={() => void descargar(factura.num_factura)} disabled={descargando !== null}
+  const boton = (factura: Factura) => <button type="button" onClick={() => void descargar(factura.num_factura)} disabled={descargando.includes(factura.num_factura)}
     className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-sm font-medium whitespace-nowrap text-white hover:bg-emerald-800 disabled:cursor-default disabled:opacity-60">
     <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14" /></svg>
-    {descargando === factura.num_factura ? "Descargando…" : "Descargar PDF"}
+    {descargando.includes(factura.num_factura) ? "Descargando…" : "Descargar PDF"}
   </button>;
   const etiqueta = (tipo: string) => <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset ${TIPO_CLASE[tipo] ?? "bg-zinc-100 text-zinc-700 ring-zinc-500/20"}`}>{tipo}</span>;
 
