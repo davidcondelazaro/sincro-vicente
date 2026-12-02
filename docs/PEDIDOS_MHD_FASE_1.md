@@ -259,10 +259,17 @@ su enlace, y los enlaces a las facturas.
 **Facturas en Shopify (4-11-2026).** Cada lectura del pedido en MHD (botón
 «Actualizar desde MHD» y tarea diaria de Garantía3, las dos por
 `refreshMhdStatuses` en `src/lib/mhd-order-sync.ts`) escribe las facturas en el
-metacampo de pedido `mhd.facturas` («MHD · Facturas», tipo JSON) con
-`metafieldsSet`, como lista `[{ "url": "…", "nombre": "…" }]`. De ahí las toman
-el correo de envío (botón «Descargar factura»), Elvi y el helpdesk de Aligeria;
-mostrarlas en la cuenta del cliente queda para una extensión de app.
+metacampo de pedido `mhd.facturas_enlaces` («MHD · Facturas», **lista de
+URL**, hasta 128, fijada en la ficha: se abren con un clic) con
+`metafieldsSet`. El número de cada factura (T13/3) sale del propio enlace. De
+ahí las toman el equipo, Elvi (solo para saber si hay factura; el enlace nunca
+lo da en el chat) y el helpdesk de Aligeria; mostrarlas en la cuenta del
+cliente queda para una extensión de app.
+
+- **Cambio del 2-12-2026 (David):** hasta ese día era `mhd.facturas`, JSON
+  `[{ "url", "nombre" }]`, que no se podía abrir con un clic. Se creó el de
+  enlaces, se rellenaron los 15 pedidos con factura y se borró el JSON con sus
+  valores. La definición la crea `scripts/crear-metacampos-pedido-mhd.mjs`.
 
 - Solo se escribe si la lista cambia respecto a la última escrita, que se guarda
   en `mhd_status_payload.facturas_en_shopify`. No se lee el metacampo en
@@ -295,26 +302,24 @@ enlace. Las dos definiciones (fijadas en la ficha del pedido) las crea
 `node --env-file=.env.local scripts/crear-metacampos-pedido-mhd.mjs --aplicar`
 (sin `--aplicar` solo dice qué haría). Lo lee el helpdesk de Aligeria.
 
-**Factura en el correo de envío y correo de factura (4-11-2026).** Código en
-`src/lib/mhd-invoices.ts`.
+**Correo de factura (4-11-2026).** Código en `src/lib/mhd-invoices.ts`.
 
-- «Marcar como enviado» vuelve a leer el pedido en MHD (si no responde, vale la
-  última lectura) y, si ya hay facturas, las escribe en `mhd.facturas` **antes**
-  de crear el fulfillment. La plantilla «Confirmación de envío» del tema las
-  muestra («descargar factura», o todas con su nombre si son varias). Si la
-  escritura falla, el envío se marca igual y la factura irá en su propio correo.
+- **Sin facturas en la confirmación de envío (David, 2-12-2026).** Hasta ese día
+  «Marcar como enviado» releía MHD y metía la factura en la «Confirmación de
+  envío» si ya existía (casi nunca: MHD la emite días después). Se quitó, del
+  código y de la plantilla del tema (también aplicada en el admin de Shopify):
+  las facturas van siempre en su propio correo.
 - `mhd_order_exports.facturas_cliente` guarda las facturas que el cliente ya ha
-  recibido: `via: "envio"` las que estaban en el campo al marcar el envío con
-  «Avisar al cliente»; `via: "correo"` las del correo de factura.
+  recibido (`via: "correo"`; las `via: "envio"` antiguas siguen contando).
 - **Correo de factura:** sale cuando hay una factura que el cliente no ha
   recibido, porque se marcó el envío sin avisar o porque llegó después. Se
   comprueba al marcar el envío y en cada «Actualizar desde MHD» o tarea diaria.
-  Solo en pedidos cuyo envío se ha marcado desde sincro-vicente (antes, la
-  factura irá en la confirmación de envío). Un botón «Descargar factura» por
-  factura y «Ver mi pedido» (`statusPageUrl`). El diseño es el de las
-  notificaciones de la tienda (cabecera, ayuda y pie, sin teléfono). Remitente
-  `EMAIL_FROM_CUSTOMER` (por defecto `pedidos@mail.electronicavicente.com`) y
-  respuestas a `soporte@electronicavicente.com`.
+  Solo en pedidos cuyo envío se ha marcado desde sincro-vicente. Un botón
+  «Descargar factura T13/3» por factura y «Ver mi pedido» (`statusPageUrl`). El
+  diseño es el de las notificaciones de la tienda (cabecera, ayuda y pie, sin
+  teléfono). Remitente `EMAIL_FROM_CUSTOMER` (por defecto
+  `soporte@mail.electronicavicente.com`, la entrada del helpdesk) y respuestas a
+  esa misma dirección.
 - **Interruptor:** `store_settings.factura_correo_activo` (apagado de serie) y
   `factura_correo_desde` (fecha ISO de corte). Sin fecha no se envía nada, y los
   pedidos exportados a MHD antes de esa fecha nunca reciben el correo. Los de
