@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-type Section = "warrantyContracts" | "home" | "customer" | "customers" | "prestashopOrders" | "catalog" | "priorities" | "icecat" | "supabase" | "mhdImport" | "mhdCatalog" | "prices" | "stock" | "orders" | "productImporter" | "chatbotStats" | "chatbotConversations" | "chatbotImprovements" | "chatbotSupport" | "chatbotErrors" | "chatbotSyncs" | "chatbotDiscounts" | "chatbotSettings" | "chatbotPrivacy" | "stockAlerts" | "priceAlerts" | "quotes" | "redirects" | "productLocks" | "familyRules" | "storeSettings" | "dailyReport" | "googleMerchant";
+type Section = "warrantyContracts" | "storeInvoices" | "home" | "customer" | "customers" | "prestashopOrders" | "catalog" | "priorities" | "icecat" | "supabase" | "mhdImport" | "mhdCatalog" | "prices" | "stock" | "orders" | "productImporter" | "chatbotStats" | "chatbotConversations" | "chatbotImprovements" | "chatbotSupport" | "chatbotErrors" | "chatbotSyncs" | "chatbotDiscounts" | "chatbotSettings" | "chatbotPrivacy" | "stockAlerts" | "priceAlerts" | "quotes" | "redirects" | "productLocks" | "familyRules" | "storeSettings" | "dailyReport" | "googleMerchant";
 type IconName = "home" | "database" | "users" | "catalog" | "price" | "stock" | "sort" | "icecat" | "orders" | "bell" | "tag" | "shield" | "quote" | "spark" | "ticket" | "chart" | "chat" | "support" | "alert" | "sync" | "settings" | "export" | "lock" | "package" | "bag";
 
 type NavEntry = { section: Section; href: string; label: string; icon: IconName };
@@ -35,6 +35,11 @@ const navigation: { label: string | null; entries: NavEntry[] }[] = [
   // Configuración y Datos de clientes) no sale en el menú (David, 2026-11-12); sus páginas siguen abriéndose por URL.
   { label: "Chatbot IA", entries: [
     { section: "chatbotSyncs", href: "/chatbot/sincronizaciones", label: "Sincronizaciones", icon: "sync" },
+  ] },
+  // Facturas de Navision por pedido, factura, DNI, nombre o teléfono (2026-12-02). La cuenta de tiendas solo ve esta
+  // pantalla, sin este menú (src/lib/acceso-tienda.ts).
+  { label: "Tiendas", entries: [
+    { section: "storeInvoices", href: "/facturas", label: "Facturas", icon: "orders" },
   ] },
   { label: "Pladisel (antiguo)", entries: [
     { section: "supabase", href: "/importar-datos-sql-server", label: "Importar de SQL Server", icon: "database" },

@@ -19,6 +19,9 @@ export default function LoginPage() {
     const supabase = createClient();
     const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
     if (signInError) {
+      // Si no es del equipo, puede ser la cuenta de tiendas (src/lib/acceso-tienda.ts), que solo ve Facturas.
+      const tienda = await fetch("/auth/tienda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) }).catch(() => null);
+      if (tienda?.ok) { router.replace("/facturas"); router.refresh(); return; }
       setError("Email o contraseña incorrectos.");
       setLoading(false);
       return;
