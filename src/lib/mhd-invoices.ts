@@ -117,11 +117,13 @@ function layout(title: string, tag: string, preheader: string, body: string) {
 </td></tr></table></body></html>`;
 }
 
-export function invoiceEmail(input: { orderName: string; firstName: string | null; invoices: ShopifyInvoice[]; statusUrl: string | null }) {
+export function invoiceEmail(input: { orderName: string; firstName: string | null; invoices: ShopifyInvoice[]; statusUrl: string | null; attached?: boolean }) {
   const several = input.invoices.length > 1;
   const title = several ? `Tus facturas del pedido ${input.orderName}` : `Tu factura del pedido ${input.orderName}`;
   const greeting = input.firstName ? `Hola, ${input.firstName}:` : "Hola:";
-  const intro = several ? `Ya tienes disponibles las facturas de tu pedido ${input.orderName}. Puedes descargarlas cuando quieras:` : `Ya tienes disponible la factura de tu pedido ${input.orderName}. Puedes descargarla cuando quieras:`;
+  const intro = several
+    ? `Ya tienes disponibles las facturas de tu pedido ${input.orderName}. ${input.attached ? "Te las adjuntamos en este correo y también puedes descargarlas" : "Puedes descargarlas"} cuando quieras:`
+    : `Ya tienes disponible la factura de tu pedido ${input.orderName}. ${input.attached ? "Te la adjuntamos en este correo y también puedes descargarla" : "Puedes descargarla"} cuando quieras:`;
   const buttons = input.invoices.map((invoice) => `${several && invoice.nombre ? `<div style="margin-top:18px;font-size:14px;color:${C.suave};">${escapeHtml(invoice.nombre)}</div>` : ""}${button(invoice.url, "Descargar factura")}`).join("");
   const orderLink = input.statusUrl ? `<p style="margin:22px 0 0;font-size:15px;"><a href="${escapeHtml(input.statusUrl)}" target="_blank" style="color:${C.azul};font-weight:700;text-decoration:none;">Ver mi pedido &rarr;</a></p>` : "";
   const html = layout(title, several ? "Facturas" : "Factura", `${title}. Descárgala desde este correo.`, `<p style="margin:0 0 6px;">${escapeHtml(greeting)}</p><p style="margin:0;">${escapeHtml(intro)}</p>${buttons}${orderLink}`);
@@ -129,8 +131,25 @@ export function invoiceEmail(input: { orderName: string; firstName: string | nul
   return { subject: title, html, text };
 }
 
-export async function sendInvoiceEmail(to: string, email: { subject: string; html: string; text: string }, idempotencyKey?: string): Promise<SendResult> {
+export async function sendInvoiceEmail(to: string, email: { subject: string; html: string; text: string; attachments?: { filename: string; content: string }[] }, idempotencyKey?: string): Promise<SendResult> {
   return sendEmail({ to: [to], ...email, from: process.env.EMAIL_FROM_CUSTOMER || CUSTOMER_FROM, replyTo: CUSTOMER_REPLY_TO, idempotencyKey });
+}
+
+// PDF adjunto (David, 2026-12-02): cada factura se descarga del enlace de MHD (público, sin sesión; MHD lo genera en
+// cada descarga) y va adjunta. Si alguna no se puede descargar o no es un PDF, el correo sale sin adjuntos y con los
+// botones, que van siempre. Todas o ninguna, para que el texto («te la adjuntamos») sea cierto.
+export async function invoiceAttachments(invoices: ShopifyInvoice[]) {
+  try {
+    return await Promise.all(invoices.map(async (invoice) => {
+      const response = await fetch(invoice.url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (!response.ok || bytes.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Error(`no es un PDF (HTTP ${response.status})`);
+      const filename = (invoice.nombre || decodeURIComponent(new URL(invoice.url).pathname.split("/").pop() || "factura")).replace(/[^\w.\-]+/g, "_");
+      return { filename: filename.toLowerCase().endsWith(".pdf") ? filename : `${filename}.pdf`, content: bytes.toString("base64") };
+    }));
+  } catch {
+    return null;
+  }
 }
 
 type PendingRow = { id: string; created_at: string; mhd_order_id: number; mhd_status_payload: { facturas?: { url_factura: string; nombre_factura: string | null }[] } | null; facturas_cliente: InvoiceSent[] | null; order: { shopify_order_id: string; shopify_order_name: string; email: string | null; shopify_fulfillment_payload: unknown } | null };
@@ -158,7 +177,9 @@ export async function sendPendingInvoiceEmails(db: SupabaseClient, exportIds?: s
     try {
       const info = await shopify<{ order: { statusPageUrl: string | null; customer: { firstName: string | null } | null; shippingAddress: { firstName: string | null } | null } | null }>(
         `query($id: ID!) { order(id: $id) { statusPageUrl customer { firstName } shippingAddress { firstName } } }`, { id: order.shopify_order_id });
-      const result = await sendInvoiceEmail(order.email, invoiceEmail({ orderName: order.shopify_order_name, firstName: info.order?.customer?.firstName ?? info.order?.shippingAddress?.firstName ?? null, invoices: pending, statusUrl: info.order?.statusPageUrl ?? null }),
+      const attachments = await invoiceAttachments(pending);
+      const email = invoiceEmail({ orderName: order.shopify_order_name, firstName: info.order?.customer?.firstName ?? info.order?.shippingAddress?.firstName ?? null, invoices: pending, statusUrl: info.order?.statusPageUrl ?? null, attached: Boolean(attachments) });
+      const result = await sendInvoiceEmail(order.email, { ...email, ...(attachments && { attachments }) },
         `factura-${row.id}-${createHash("sha256").update(pending.map((invoice) => invoice.url).join("|")).digest("hex").slice(0, 16)}`);
       if (!result.ok) throw new Error(result.error);
       const at = new Date().toISOString();

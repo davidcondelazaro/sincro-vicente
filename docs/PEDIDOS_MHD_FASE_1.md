@@ -327,6 +327,22 @@ enlace. Las dos definiciones (fijadas en la ficha del pedido) las crea
   «Enviado». No llegará casi nunca en la confirmación de envío: lo normal será el
   correo de factura, así que hay que encenderlo para que el cliente la reciba. En
   EV61690 (#62671, enviado el 17-11) aún no había factura.
+- **Sin facturas por la API (1-12-2026).** Hasta el 1-12 ningún pedido ha traído
+  `arr_facturas_info_full` ni `arr_facturas_info` en `GET /orders/:id`. MHD
+  reconoce que esa parte «no estaba funcionando bien» y dice que ya está
+  corregida, pero leídos en directo ese día los 28 pedidos vivos seguían sin
+  facturas. Por decisión de David, el correo de factura está **apagado**
+  (`factura_correo_activo = false`, sin tocar el corte del 14-11) hasta revisar
+  con él la primera factura real. Mientras esté apagado no se envía nada ni se
+  marca nada en `facturas_cliente`; al encenderlo saldrán de golpe todas las
+  pendientes desde el corte.
+- **Facturas llegadas y PDF adjunto (2-12-2026).** Desde el 2-12 MHD ya manda
+  las facturas: 16 en 15 pedidos, con el logotipo de mihogar digital (MHD lo
+  cambiará al de Electrónica Vicente; el PDF se genera en cada descarga del enlace,
+  público y sin sesión). El correo de factura lleva solo las facturas nuevas de
+  cada vez (no repite las anteriores, decidido con David) y ahora **las adjunta**:
+  descarga cada PDF del enlace de MHD (`invoiceAttachments`); si alguna falla, sale
+  sin adjuntos y con los botones, que van siempre. Sigue apagado.
 
 ### Marcar como enviado en Shopify (10-10-2026, en pruebas)
 
