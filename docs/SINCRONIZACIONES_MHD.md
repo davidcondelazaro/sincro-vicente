@@ -64,7 +64,7 @@ Propuesta inicial:
 
 | Cambio | Acción |
 | --- | --- |
-| Precio, stock | Directo cada 30 min |
+| Precio, coste, stock | Directo cada 30 min |
 | Fotos (huella de imágenes) | Se rehace la galería entera con las reglas del alta (MHD, completar con Icecat si hay 3 o menos, sin repetidas, revisar y tratar) y se compara con la publicada foto a foto. Si sale igual, no se toca. Si cambia: se suben solo las nuevas, se quitan las que sobran y se reordena (`productReorderMedia`, sin volver a subir). Las fotos que se reconocen como la misma (huella del archivo o huella visual, aunque MHD la haya vuelto a comprimir) conservan su archivo en Shopify y la clasificación que ya tenían: solo se clasifican con IA las nuevas. Las que dejan de usarse se **borran también de Archivos de Shopify** (David, 2026-10-26, como el importador antiguo de SQL), solo si las subió el importador. Hace falta guardar por producto cada foto publicada: id del archivo en Shopify, huella, huella visual, tipo y posición. |
 | Título o descripción (huella de contenido) | Se vuelve a pedir la ficha de detalle y se comparan las características y los datos clave (medidas, capacidad, clase energética, modelo…) con los usados al redactar. **Si cambió algún dato, se propone texto nuevo para revisar (ver la regla de arriba); si solo cambió la redacción de MHD, no**, y queda en el histórico y en el resumen diario (David, 2026-10-26: un cambio de texto puede esconder un cambio de datos). |
 | Familia o subfamilia | **Se recoloca solo en el árbol nuevo** (David, 2026-10-26): metacampos de apartado, grupo y familia, colecciones y migas de pan. Se recalculan también los filtros (`filtro.*`), que dependen de la familia. La dirección del producto no cambia, así que no hace falta redirección. |
@@ -87,6 +87,16 @@ David: «siempre hay que pensar en el importador para que todo lo nuevo vaya fin
 
 El `pvp` del listado (`/products`) es **la tarifa de nuestra web**, la buena: MHD ya lo había cambiado ahí. `/prices` trae otra tarifa (la de la web de MHD) y no coincide en ~17.500 productos (combi Bosch KGN39VIEB: 647 € en el listado, 796 € en `/prices` y en su web); MHD tiene que cambiarla también. Hasta entonces, el precio sale del listado (subida del importador y sincronización) y el stock, de `/stocks`. La subida masiva usó el del listado, así que sus precios están bien. El 28-10 se probó a poner el de `/prices` en 5 productos y se deshizo el 29-10.
 
+## Coste por artículo: el `triple_neto` del listado (David, 2026-12-02)
+
+El precio de compra va a Shopify como **coste por artículo** de la variante (`inventoryItem.cost`), para que Shopify calcule márgenes y beneficio. Sale del `triple_neto` del listado (`/products`), sin IVA, el mismo origen que el PVP (no de `/prices`, que es otra tarifa: el 2-12 difería en 13.379 productos). Se redondea a 2 decimales (`purchase-cost.ts`). Sin triple neto (nulo o 0) no se envía nada, nunca un 0: Shopify conserva el que tuviera.
+
+- **Altas y refrescos del importador** (`shopify-draft.ts`): el coste va en `productSet`, junto al precio, y queda apuntado en `mhd_shopify_price_stock.cost`.
+- **Sincronización cada 30 min** (`price-stock-sync.ts`): `mhd_price_stock_changes` devuelve también el coste y el último enviado (`sent_cost`). Si cambia el coste, aunque el PVP no cambie, se manda la variante con precio y coste en la misma llamada (o en la operación masiva, desde 1.000 cambios). Cada cambio queda en `mhd_sync_events` con `kind = 'coste'`. Si la operación masiva falla en algún producto, se le borran precio y coste enviados para repetirlo en la vuelta siguiente.
+- **Carga inicial:** la hace la propia sincronización la primera vez, porque ningún producto tiene coste enviado: una operación masiva con todos los productos de la última lectura. Los que no vienen en la lectura (agotados en MHD) cogen el coste cuando vuelvan.
+- **Fuera:** productos que no son de MHD (otros proveedores, tienda antigua) y las garantías de Garantía3, que no están en `store_shopify_ids`.
+- Los pedidos anteriores no tienen coste en los informes de beneficio: Shopify guarda el coste en el momento de cada pedido.
+
 ## Stock y pedidos: se fijan las unidades «en existencia» (David, 2026-10-29)
 
 Shopify cuenta disponibles (se pueden vender), comprometidas (pedidos sin enviar) y en existencia (la suma). La sincronización y la subida del importador fijan **en existencia** (`on_hand`) al stock de MHD en «Almacén MHD», y Shopify resta lo comprometido. Así una unidad vendida que MHD aún no ha registrado no se vuelve a vender. Entre que MHD registra el pedido y se marca como enviado en Shopify, la web enseña una unidad de menos (el error seguro); al marcar el envío vuelve a cuadrar. Fijar las disponibles podría vender dos veces la misma unidad.
@@ -98,7 +108,7 @@ Un solo reloj: pg_cron abre una vuelta cada 30 minutos (`mhd_sync_cycle_start`, 
 
 1. **Conexiones:** Shopify y MHD (si fallan, la vuelta se para y llega un aviso); Anthropic, Icecat y Garantía3 (aviso, pero precio y stock siguen); Resend (en rojo en Inicio). Garantía3 se comprueba siempre con el token de producción y un EAN inexistente, sin crear contratos.
 2. **Lectura del listado de MHD** (~3½ min). Al acabar, la base llama al paso siguiente (disparador `mhd_sync_read_finished`).
-3. **Precio y stock** a Shopify (solo lo que cambia).
+3. **Precio, coste y stock** a Shopify (solo lo que cambia).
 4. **Agotados en MHD** (abajo).
 5. **Altas** (abajo): lo nuevo, a la tanda «Altas automáticas».
 6. **Avisos de tandas terminadas:** **apagados hasta nuevo aviso** (David, 2026-10-31: al momento, solo frenos y avisos graves; el resto, en el resumen diario). Se encienden con `job_notice_emails` = `true` en `store_settings` (`job-notices.ts`).

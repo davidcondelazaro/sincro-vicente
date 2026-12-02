@@ -15,6 +15,7 @@ import { ID_PRODUCT_FIELDS, rememberShopifyIds, rememberShopifyStatus, storeProd
 import { readWarrantyBlock, refurbishedTitle, warrantyTypesFromBlock } from "./warranty-types";
 import { isRefurbished, keepRefurbishedInDraft } from "./refurbished";
 import { productLock } from "./locks";
+import { purchaseCost } from "./purchase-cost";
 
 // Regla de David (2026-10-26): los productos con revisión pendiente se suben igual, como borrador, y se revisan antes de
 // publicar. Llevan esta etiqueta mientras estén pendientes en la cola; al marcarlos «Está bien» se quita.
@@ -426,18 +427,21 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // lectura de /stocks; si no está, el del listado. Sin precio tachado (no es oferta: la oferta es la etiqueta).
   const [{ data: stockRow, error: stockError }, { data: listed, error: listedError }] = await Promise.all([
     deps.db.from("mhd_catalog_stock").select("stock").eq("codigo", product.codigo).maybeSingle(),
-    deps.db.from("mhd_catalog_products").select("pvp,stock,titulo").eq("codigo", product.codigo).maybeSingle(),
+    deps.db.from("mhd_catalog_products").select("pvp,triple_neto,stock,titulo").eq("codigo", product.codigo).maybeSingle(),
   ]);
   if (stockError) throw stockError;
   if (listedError) throw listedError;
   const freshPrice = Number(listed?.pvp ?? 0) > 0 ? Number(listed!.pvp) : null;
   const freshStock = stockRow ? stockRow.stock : listed ? listed.stock : null;
   const price = freshPrice ? freshPrice.toFixed(2) : shop.variant.price;
+  // Coste por artículo (David, 2026-12-02): el triple neto del listado, sin IVA, el mismo origen que el PVP. Sin triple
+  // neto (nulo o 0) no se envía: Shopify deja el coste que tuviera, nunca un 0.
+  const cost = purchaseCost(listed?.triple_neto);
   const stock = freshStock !== null ? Math.max(0, Math.trunc(Number(freshStock ?? 0))) : null;
   const inventory = shop.inventory.map((item, index) => ({ ...item, quantity: index === 0 && stock !== null ? stock : item.quantity }));
   const variant = { ...(current ? { id: current.id } : {}),
     optionValues: [{ optionName: "Title", name: "Default Title" }], price, compareAtPrice: null, sku: shop.variant.sku, barcode: shop.variant.barcode ?? current?.barcode ?? null, inventoryPolicy: shop.variant.inventoryPolicy,
-    inventoryItem: { tracked: true, ...(shop.variant.weightKg ? { measurement: { weight: { value: shop.variant.weightKg, unit: "KILOGRAMS" } } } : {}) },
+    inventoryItem: { tracked: true, ...(cost !== null ? { cost: cost.toFixed(2) } : {}), ...(shop.variant.weightKg ? { measurement: { weight: { value: shop.variant.weightKg, unit: "KILOGRAMS" } } } : {}) },
     // Unidades «en existencia», no disponibles: Shopify resta lo comprometido en pedidos sin enviar (David, 2026-10-29).
     inventoryQuantities: inventory.map((item) => ({ locationId: locationId(item.location), name: "on_hand", quantity: item.quantity })) };
   // Estado (David, 2026-10-27): los productos nuevos de la subida van activos, y también los archivados que MHD vuelve a
@@ -480,7 +484,7 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   await rememberShopifyIds(deps.db, product.codigo, created);
   // Lo enviado de precio y stock, para que la sincronización de cada 30 min no lo vuelva a mandar (price-stock-sync.ts).
   const sentVariant = created.variants.nodes[0] as { id: string; inventoryItem?: { id: string } | null } | undefined;
-  if (sentVariant?.inventoryItem?.id) await deps.db.from("mhd_shopify_price_stock").upsert({ codigo: product.codigo, product_id: created.id, variant_id: sentVariant.id, inventory_item_id: sentVariant.inventoryItem.id, price: Number(price), stock, sent_at: new Date().toISOString() });
+  if (sentVariant?.inventoryItem?.id) await deps.db.from("mhd_shopify_price_stock").upsert({ codigo: product.codigo, product_id: created.id, variant_id: sentVariant.id, inventory_item_id: sentVariant.inventoryItem.id, price: Number(price), stock, ...(cost !== null ? { cost } : {}), sent_at: new Date().toISOString() });
   // Al actualizar, productSet no borra los metacampos que ya no van (p. ej. la etiqueta, el EPREL o la ficha de Icecat
   // de otro modelo): se borran aquí los que gestiona el importador y esta vez no llevan valor.
   if (existing) {
