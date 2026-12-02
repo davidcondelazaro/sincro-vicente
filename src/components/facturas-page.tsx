@@ -8,7 +8,7 @@ import type { Campo, Factura } from "@/lib/facturas";
 
 // utils › Facturas (src/lib/facturas.ts): buscar facturas de Navision y descargar su PDF.
 const CAMPOS: { value: Campo; label: string; placeholder: string; inputMode?: "numeric" | "tel" }[] = [
-  { value: "pedido", label: "Número de pedido", placeholder: "4-5108084 o 5108084" },
+  { value: "pedido", label: "Número de pedido", placeholder: "4-5108084, 5108084 o 2026Y1/0003640" },
   { value: "factura", label: "Número de factura", placeholder: "FW26V002955" },
   { value: "dni", label: "DNI / NIF", placeholder: "12345678Z" },
   { value: "nombre", label: "Nombre", placeholder: "Nombre y apellidos, al menos 3 letras" },

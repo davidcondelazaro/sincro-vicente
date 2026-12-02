@@ -91,6 +91,7 @@ function sql_limpio(string $columna): string {
     return $sql;
 }
 
+// Los anticipos (VFP…) y sus abonos (VBP…) no salen en la búsqueda (David, 2026-12-02); utils también los filtra.
 // FW… factura web, BW… abono web, VFP… anticipo (prepago de tienda), VBP… su abono, que lo compensa.
 function tipo(string $factura, $importe): string {
     if (strpos($factura, "VFP") === 0) return "anticipo";
@@ -173,7 +174,8 @@ if ($action === "buscar") {
     $rows = fetch_all($conn,
         "SELECT DISTINCT TOP " . (MAX_RESULTADOS + 1) . " num_factura, fecha, importe_total, num_pedido, ref_cliente, cod_cliente,"
             . " LTRIM(RTRIM(dni)) AS dni, LTRIM(RTRIM(nombre)) AS nombre, LTRIM(RTRIM(telefono)) AS telefono"
-            . " FROM " . vista() . " WHERE ($where) ORDER BY fecha DESC, num_factura DESC",
+            . " FROM " . vista() . " WHERE ($where) AND num_factura NOT LIKE 'VFP%' AND num_factura NOT LIKE 'VBP%'"
+            . " ORDER BY fecha DESC, num_factura DESC",
         $params);
     sqlsrv_close($conn);
 
