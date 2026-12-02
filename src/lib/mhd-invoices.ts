@@ -50,9 +50,10 @@ export async function invoiceEmailSettings(db: SupabaseClient) {
   return { enabled: values.get("factura_correo_activo") === true && Boolean(since), since };
 }
 
-// Remitente para clientes (no el utils@ del equipo). Las respuestas van a soporte.
-const CUSTOMER_FROM = "Electrónica Vicente <pedidos@mail.electronicavicente.com>";
-const CUSTOMER_REPLY_TO = "soporte@electronicavicente.com";
+// Remitente para clientes (no el utils@ del equipo): la dirección del helpdesk (David, 2026-12-02), que recibe las
+// respuestas y las suma al ticket (helpdesk/docs/decisiones.md).
+const CUSTOMER_FROM = "Electrónica Vicente <soporte@mail.electronicavicente.com>";
+const CUSTOMER_REPLY_TO = "soporte@mail.electronicavicente.com";
 
 // Diseño de las notificaciones de la tienda: theme-enterprise-vicente/notificaciones/piezas (cabecera, ayuda y pie)
 // y el layout de chatbot-vicente (src/email/send.ts), sin la firma de Elvi.
@@ -125,9 +126,11 @@ export function invoiceEmail(input: { orderName: string; firstName: string | nul
     ? `Ya tienes disponibles las facturas de tu pedido ${input.orderName}. ${input.attached ? "Te las adjuntamos en este correo y también puedes descargarlas" : "Puedes descargarlas"} cuando quieras:`
     : `Ya tienes disponible la factura de tu pedido ${input.orderName}. ${input.attached ? "Te la adjuntamos en este correo y también puedes descargarla" : "Puedes descargarla"} cuando quieras:`;
   const buttons = input.invoices.map((invoice) => `${several && invoice.nombre ? `<div style="margin-top:18px;font-size:14px;color:${C.suave};">${escapeHtml(invoice.nombre)}</div>` : ""}${button(invoice.url, "Descargar factura")}`).join("");
+  // Una factura por entrega (MHD): pueden llegar más del mismo pedido más tarde (David, 2026-12-02).
+  const more = "Podrías recibir más facturas en relación con este pedido.";
   const orderLink = input.statusUrl ? `<p style="margin:22px 0 0;font-size:15px;"><a href="${escapeHtml(input.statusUrl)}" target="_blank" style="color:${C.azul};font-weight:700;text-decoration:none;">Ver mi pedido &rarr;</a></p>` : "";
-  const html = layout(title, several ? "Facturas" : "Factura", `${title}. Descárgala desde este correo.`, `<p style="margin:0 0 6px;">${escapeHtml(greeting)}</p><p style="margin:0;">${escapeHtml(intro)}</p>${buttons}${orderLink}`);
-  const text = [greeting, "", intro, "", ...input.invoices.map((invoice) => `${invoice.nombre ?? "Factura"}: ${invoice.url}`), ...(input.statusUrl ? ["", `Ver mi pedido: ${input.statusUrl}`] : []), "", "¿Alguna duda con tu pedido? Responde a este correo o escríbenos desde electronicavicente.com/pages/contacto.", "", "Electrónica Vicente"].join("\n");
+  const html = layout(title, several ? "Facturas" : "Factura", `${title}. Descárgala desde este correo.`, `<p style="margin:0 0 6px;">${escapeHtml(greeting)}</p><p style="margin:0;">${escapeHtml(intro)}</p>${buttons}<p style="margin:22px 0 0;font-size:14px;color:${C.suave};">${escapeHtml(more)}</p>${orderLink}`);
+  const text = [greeting, "", intro, "", ...input.invoices.map((invoice) => `${invoice.nombre ?? "Factura"}: ${invoice.url}`), "", more, ...(input.statusUrl ? ["", `Ver mi pedido: ${input.statusUrl}`] : []), "", "¿Alguna duda con tu pedido? Responde a este correo o escríbenos desde electronicavicente.com/pages/contacto.", "", "Electrónica Vicente"].join("\n");
   return { subject: title, html, text };
 }
 
