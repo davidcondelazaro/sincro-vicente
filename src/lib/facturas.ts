@@ -46,3 +46,16 @@ export async function errorDelProxy(response: Response) {
 }
 
 export const sinCache = { "Cache-Control": "no-store, private" };
+
+// La vista devuelve a veces la misma factura en varias filas (p. ej. una con pedido y otra sin él): una fila por
+// factura, rellenando cada dato con el primero que no esté vacío. Se mantiene el orden del proxy (más recientes antes).
+export function unaPorFactura(facturas: Factura[]) {
+  const vacio = (value: unknown) => value === null || value === undefined || String(value).trim() === "";
+  const porNumero = new Map<string, Factura>();
+  for (const factura of facturas) {
+    const previa = porNumero.get(factura.num_factura);
+    if (!previa) { porNumero.set(factura.num_factura, { ...factura }); continue; }
+    for (const key of Object.keys(factura) as (keyof Factura)[]) if (vacio(previa[key]) && !vacio(factura[key])) (previa as Record<string, unknown>)[key] = factura[key];
+  }
+  return [...porNumero.values()];
+}

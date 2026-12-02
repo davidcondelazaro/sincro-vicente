@@ -60,8 +60,10 @@ function connect() {
 function fetch_all($conn, string $sql, array $params): array {
     $stmt = sqlsrv_query($conn, $sql, $params, ["QueryTimeout" => 25]);
     if ($stmt === false) {
-        error_log("Busqueda facturas: error en la consulta.");
-        respond(500, ["error" => "No se pudo ejecutar la consulta."]);
+        // Solo el SQLSTATE y el número de SQL Server (p. ej. 208 = la vista no existe, 229 = sin permiso), sin el texto.
+        $codigos = array_map(function ($e) { return $e["SQLSTATE"] . "/" . $e["code"]; }, sqlsrv_errors() ?: []);
+        error_log("Busqueda facturas: error en la consulta " . implode(", ", $codigos));
+        respond(500, ["error" => "No se pudo ejecutar la consulta.", "codigos" => $codigos]);
     }
     $rows = [];
     while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
@@ -201,18 +203,26 @@ if ($action === "pdf") {
     $hostPermitido = parse_url("http" . rtrim($a, ":"), PHP_URL_HOST);
     if (!$u || !in_array($u["scheme"] ?? "", ["http", "https"], true) || ($u["host"] ?? "") !== $hostPermitido) {
         error_log("Busqueda facturas: ruta de PDF inesperada para $factura.");
-        respond(502, ["error" => "La factura no tiene un PDF que se pueda leer."]);
+        respond(404, ["error" => "Esta factura no tiene PDF en el servidor de facturas."]);
     }
 
-    $ctx = stream_context_create(["http" => ["timeout" => 20], "ssl" => ["verify_peer" => false, "verify_peer_name" => false]]);
+    // Ojo: pladisel.es va detrás de Cloudflare, que cambia las respuestas 502 y 504 por su propia página; por eso los
+    // fallos van como 404 (no hay PDF) o 503 (no se pudo leer), que sí llegan con su mensaje.
+    $ctx = stream_context_create(["http" => ["timeout" => 20, "ignore_errors" => true], "ssl" => ["verify_peer" => false, "verify_peer_name" => false]]);
     $pdf = @file_get_contents($ruta, false, $ctx, 0, MAX_PDF_BYTES + 1);
-    if ($pdf === false || $pdf === "") {
-        error_log("Busqueda facturas: no se pudo leer el PDF de $factura.");
-        respond(502, ["error" => "No se pudo leer el PDF."]);
+    $estado = 0;
+    if (isset($http_response_header[0]) && preg_match('/^HTTP\/\S+\s+(\d{3})/', $http_response_header[0], $mm)) $estado = (int) $mm[1];
+    if ($estado === 404) {
+        error_log("Busqueda facturas: el servidor de PDF no tiene $factura.");
+        respond(404, ["error" => "Esta factura no tiene PDF en el servidor de facturas.", "estado_origen" => 404]);
+    }
+    if ($pdf === false || $pdf === "" || $estado !== 200) {
+        error_log("Busqueda facturas: no se pudo leer el PDF de $factura (HTTP $estado).");
+        respond(503, ["error" => "No se pudo leer el PDF.", "estado_origen" => $estado]);
     }
     if (strlen($pdf) > MAX_PDF_BYTES || substr($pdf, 0, 4) !== "%PDF") {
         error_log("Busqueda facturas: el PDF de $factura no es valido.");
-        respond(502, ["error" => "El PDF no es válido."]);
+        respond(503, ["error" => "El PDF no es válido.", "estado_origen" => $estado]);
     }
 
     http_response_code(200);

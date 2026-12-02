@@ -1,4 +1,4 @@
-import { CAMPOS, errorDelProxy, facturasUsuario, llamarProxy, sinCache, type Campo, type Factura } from "@/lib/facturas";
+import { CAMPOS, errorDelProxy, facturasUsuario, llamarProxy, sinCache, unaPorFactura, type Campo, type Factura } from "@/lib/facturas";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,9 @@ export async function POST(request: Request) {
   try {
     const response = await llamarProxy({ action: "buscar", campo, valor });
     if (!response.ok) { const fallo = await errorDelProxy(response); return Response.json({ error: fallo.error }, { status: fallo.status, headers: sinCache }); }
-    const data = (await response.json()) as { count: number; hayMas: boolean; facturas: Factura[] };
+    const raw = (await response.json()) as { count: number; hayMas: boolean; facturas: Factura[] };
+    const facturas = unaPorFactura(raw.facturas ?? []);
+    const data = { count: facturas.length, hayMas: raw.hayMas, facturas };
     // Registro (logs de Vercel): quién, por qué campo y cuántas salieron; no el dato buscado.
     console.info(JSON.stringify({ evento: "facturas.buscar", quien: usuario.email, tipo: usuario.tipo, campo, resultados: data.count, hayMas: data.hayMas }));
     return Response.json(data, { headers: sinCache });
