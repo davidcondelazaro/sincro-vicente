@@ -77,7 +77,7 @@ export async function processJobItem(deps: { db: SupabaseClient; config: Sources
     // Tanda «solo vídeos» (David, 2026-11-16): sube a un producto que ya está en la tienda los vídeos de su última prueba
     // correcta, sin volver a procesarlo ni tocar nada más (uploadShopifyVideos).
     if (deps.upload === "videos") {
-      const done = await log.trace.step("Subir vídeos a Shopify", () => uploadShopifyVideos({ db: deps.db, shopify: deps.config.shopify, trace: log.trace }, item.codigo), (result) => result.skipped ?? `del producto: ${result.productVideo} · de marca añadidos: ${result.brandAdded}`);
+      const done = await log.trace.step("Subir vídeos a Shopify", () => uploadShopifyVideos({ db: deps.db, shopify: deps.config.shopify, icecat: deps.config.icecat, trace: log.trace }, item.codigo), (result) => result.skipped ?? `del producto: ${result.productVideo} · de marca añadidos: ${result.brandAdded}`);
       const duration = Date.now() - started;
       const skipped = done.skipped ?? null;
       const nothing = !skipped && done.productVideo !== "subido" && !done.brandAdded;

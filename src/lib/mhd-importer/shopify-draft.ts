@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 import { STORE_RULES, type ProcessedProduct } from "./processor";
 import { fetchIcecatDocument, type IcecatConfig } from "./sources";
-import { mediaBytes } from "./media-store";
+import { mediaBytes, releaseUploadedVideos, videoBytes } from "./media-store";
 import { SHOPIFY_CATEGORY_BY_FAMILY } from "./shopify-categories";
 import { noTrace, type Trace } from "./trace";
 import { shopifyGraphql, type ShopifyConfig } from "./store-filters";
@@ -87,6 +87,34 @@ async function uploadOnce(deps: { db: SupabaseClient; shopify: ShopifyConfig }, 
   const { data: saved, error: readError } = await deps.db.from("mhd_importer_shopify_files").select("shopify_file_id").eq("hash", hash).single();
   if (readError) throw readError;
   return saved.shopify_file_id as string;
+}
+
+// Vídeo de marca: si su huella (meta.hash, sacada al prepararlo) ya está subida y el archivo sigue en Shopify, se
+// reutiliza sin leer el mp4; si no, se lee (o se vuelve a descargar si ya se liberó: videoBytes) y se sube una vez.
+type VideoMedia = { id: string; filename: string; storage_path?: string | null; bytes?: string | null; meta: unknown };
+async function brandVideoId(deps: { db: SupabaseClient; shopify: ShopifyConfig; icecat: IcecatConfig }, item: VideoMedia) {
+  const meta = (item.meta ?? {}) as Record<string, string>;
+  if (meta.hash) {
+    const { data: known } = await deps.db.from("mhd_importer_shopify_files").select("shopify_file_id").eq("hash", meta.hash).maybeSingle();
+    if (known) {
+      const alive = (await shopifyGraphql<{ node: { id: string } | null }>(deps.shopify, `query($id: ID!) { node(id: $id) { id } }`, { id: known.shopify_file_id })).node;
+      if (alive) return known.shopify_file_id as string;
+      await deps.db.from("mhd_importer_shopify_files").delete().eq("hash", meta.hash);
+    }
+  }
+  return uploadOnce(deps, { filename: item.filename, mimeType: "video/mp4", bytes: await videoBytes(deps.db, deps.icecat, item), resource: "VIDEO", kind: "video_marca", alt: meta.description || item.filename, sourceUrl: meta.sourceUrl ?? null });
+}
+
+// Tras subirlos, los mp4 de la prueba se borran del almacenamiento (releaseUploadedVideos). Si falla, la subida vale
+// igual: quedan guardados y los borrará la próxima pasada.
+async function releaseVideos(db: SupabaseClient, t: Trace, videos: VideoMedia[]) {
+  if (!videos.some((item) => item.storage_path || item.bytes)) return;
+  try {
+    const freed = await releaseUploadedVideos(db, videos);
+    t.event("decision", "Shopify: vídeos", `${freed} vídeo${freed === 1 ? "" : "s"} ya en Shopify: borrado${freed === 1 ? "" : "s"} del almacenamiento.`);
+  } catch (caught) {
+    t.event("aviso", "Shopify: vídeos", `No se pudieron borrar del almacenamiento: ${caught instanceof Error ? caught.message : String(caught)}`);
+  }
 }
 
 let locationsCache: { at: number; nodes: { id: string; name: string }[] } | null = null;
@@ -284,7 +312,7 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // Un producto activo (publicado) nunca recibe lo de negocio del importador, lo haya creado él o no.
   if (existing?.status === "ACTIVE") refresh = true;
   if (refresh && existing && existing.variants.nodes.length !== 1) throw new Error("El producto que ya tiene la tienda tiene varias variantes: el refresco solo cubre productos de una variante.");
-  const { data: media, error: mediaError } = await deps.db.from("mhd_importer_media").select("role,position,filename,content_type,bytes,storage_path,meta").eq("run_id", runId).order("position");
+  const { data: media, error: mediaError } = await deps.db.from("mhd_importer_media").select("id,role,position,filename,content_type,bytes,storage_path,meta").eq("run_id", runId).order("position");
   if (mediaError) throw mediaError;
 
   // Ubicaciones por nombre (se leen una vez cada hora).
@@ -338,9 +366,9 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
       // Tope de Shopify de 200 vídeos subidos por hora (2026-11-16): el producto se sube sin vídeos en vez de quedarse
       // fuera; se los pone después una tanda «solo vídeos» (uploadShopifyVideos). Igual con el tope de 1.000 por semana.
       try {
-        const productVideoUrls = await stagedUpload(deps.shopify, await Promise.all(productVideos.map(async (item) => ({ filename: item.filename, mimeType: "video/mp4", bytes: await mediaBytes(deps.db, item), resource: "VIDEO" as const }))));
+        const productVideoUrls = await stagedUpload(deps.shopify, await Promise.all(productVideos.map(async (item) => ({ filename: item.filename, mimeType: "video/mp4", bytes: await videoBytes(deps.db, deps.icecat, item), resource: "VIDEO" as const }))));
         const videoIds: string[] = [];
-        for (const item of brandVideos) videoIds.push(await uploadOnce(deps, { filename: item.filename, mimeType: "video/mp4", bytes: await mediaBytes(deps.db, item), resource: "VIDEO", kind: "video_marca", alt: meta(item).description || item.filename, sourceUrl: meta(item).sourceUrl ?? null }));
+        for (const item of brandVideos) videoIds.push(await brandVideoId(deps, item));
         return { productVideoUrls, videoIds };
       } catch (caught) {
         const message = caught instanceof Error ? caught.message : String(caught);
@@ -467,6 +495,9 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   const { error: saveError } = await deps.db.from("mhd_importer_product_runs").update({ shopify_product_id: created.id }).eq("id", runId);
   if (saveError) throw saveError;
   await recordUpload(deps.db, product.codigo, existing ? "actualizado" : "creado", { status: created.status, product_id: created.id, title: shop.title, fotos: photos.length, videos: videoFiles.length + videoIds.length, videosAplazados: videosDeferred, revision: reviewPending });
+  // Vídeos ya en Shopify (los de producto, en la galería; los de marca, en custom.videos): fuera del almacenamiento.
+  // Los aplazados por el tope se quedan hasta que los suba la tanda «solo vídeos».
+  if (videos.length && !videosDeferred) await releaseVideos(deps.db, t, videos);
   const host = deps.shopify.storeUrl.replace(/^https?:\/\//, "").replace(/\.myshopify\.com\/?$/, "");
   return { id: created.id, handle: created.handle, status: created.status, updated: Boolean(existing), refreshed: refresh, adminUrl: `https://admin.shopify.com/store/${host}/products/${created.id.split("/").pop()}`, files: { photos: photos.length, label: Boolean(labelId), documents: documentIds.length, productVideos: videoFiles.length, brandVideos: videoIds.length } };
 }
@@ -482,7 +513,7 @@ async function recordUpload(db: SupabaseClient, codigo: string, kind: "creado" |
 // están en la tienda, sin tocar nada más (actualizaciones por partes): el del producto entra en la galería detrás de
 // las fotos del producto, y los de marca se añaden a `custom.videos` sin quitar los que ya tenga. Lo que ya está no se
 // vuelve a subir: si la galería ya tiene un vídeo, no se añade otro; los de marca se reutilizan por su huella.
-export async function uploadShopifyVideos(deps: { db: SupabaseClient; shopify: ShopifyConfig; trace?: Trace }, codigo: string) {
+export async function uploadShopifyVideos(deps: { db: SupabaseClient; shopify: ShopifyConfig; icecat: IcecatConfig; trace?: Trace }, codigo: string) {
   const t = deps.trace ?? noTrace;
   const locked = await productLock(deps.db, codigo); if (locked) return { skipped: locked };
   const { data: inStore, error: storeError } = await deps.db.from("store_shopify_ids").select("product_id").eq("codigo", codigo).neq("status", "ARCHIVED").maybeSingle();
@@ -491,7 +522,7 @@ export async function uploadShopifyVideos(deps: { db: SupabaseClient; shopify: S
   const { data: run, error: runError } = await deps.db.from("mhd_importer_product_runs").select("id").eq("codigo", codigo).eq("status", "ok").order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (runError) throw runError;
   if (!run) return { skipped: "No tiene ninguna prueba correcta." };
-  const { data: media, error: mediaError } = await deps.db.from("mhd_importer_media").select("role,position,filename,content_type,bytes,storage_path,meta").eq("run_id", run.id).in("role", ["video", "image"]).order("position");
+  const { data: media, error: mediaError } = await deps.db.from("mhd_importer_media").select("id,role,position,filename,content_type,bytes,storage_path,meta").eq("run_id", run.id).in("role", ["video", "image"]).order("position");
   if (mediaError) throw mediaError;
   const meta = (item: { meta: unknown }) => (item.meta ?? {}) as Record<string, string>;
   const videos = (media ?? []).filter((item) => item.role === "video").sort((a, b) => a.position - b.position);
@@ -509,7 +540,7 @@ export async function uploadShopifyVideos(deps: { db: SupabaseClient; shopify: S
   else if (productVideos.length) {
     const item = productVideos[0];
     await t.step("Shopify: vídeo del producto", async () => {
-      const [url] = await stagedUpload(deps.shopify, [{ filename: item.filename, mimeType: "video/mp4", bytes: await mediaBytes(deps.db, item), resource: "VIDEO" }]);
+      const [url] = await stagedUpload(deps.shopify, [{ filename: item.filename, mimeType: "video/mp4", bytes: await videoBytes(deps.db, deps.icecat, item), resource: "VIDEO" }]);
       const added = await shopifyGraphql<{ productUpdate: { product: { media: { nodes: { id: string; mediaContentType: string }[] } } | null; userErrors: UserError[] } }>(deps.shopify,
         `mutation($p: ProductUpdateInput!, $m: [CreateMediaInput!]) { productUpdate(product: $p, media: $m) { product { media(first: 250) { nodes { id mediaContentType } } } userErrors { field message } } }`,
         { p: { id: productId }, m: [{ originalSource: url, mediaContentType: "VIDEO", alt: `${current.title}, vídeo` }] });
@@ -535,16 +566,7 @@ export async function uploadShopifyVideos(deps: { db: SupabaseClient; shopify: S
     const existing: string[] = current.videos?.value ? JSON.parse(current.videos.value) : [];
     const ids = await t.step("Shopify: vídeos de marca", async () => {
       const result: string[] = [];
-      for (const item of brandVideos) {
-        const bytes = await mediaBytes(deps.db, item);
-        const hash = createHash("sha1").update(bytes).digest("hex");
-        const { data: known } = await deps.db.from("mhd_importer_shopify_files").select("shopify_file_id").eq("hash", hash).maybeSingle();
-        if (known) {
-          const alive = (await shopifyGraphql<{ node: { id: string } | null }>(deps.shopify, `query($id: ID!) { node(id: $id) { id } }`, { id: known.shopify_file_id })).node;
-          if (!alive) await deps.db.from("mhd_importer_shopify_files").delete().eq("hash", hash);
-        }
-        result.push(await uploadOnce(deps, { filename: item.filename, mimeType: "video/mp4", bytes, resource: "VIDEO", kind: "video_marca", alt: meta(item).description || item.filename, sourceUrl: meta(item).sourceUrl ?? null }));
-      }
+      for (const item of brandVideos) result.push(await brandVideoId(deps, item));
       return result;
     }, (result) => `${result.length} de marca`);
     const merged = [...new Set([...existing, ...ids])];
@@ -555,6 +577,8 @@ export async function uploadShopifyVideos(deps: { db: SupabaseClient; shopify: S
     }
   }
   if (productVideo === "subido" || brandAdded) await recordUpload(deps.db, codigo, "videos", { product_id: productId, title: current.title, producto: productVideo === "subido" ? 1 : 0, marca: brandAdded });
+  // Aquí ya están todos en Shopify (subidos ahora o de antes): fuera del almacenamiento.
+  await releaseVideos(deps.db, t, videos);
   return { productId, productVideo, brandAdded, runId: run.id as string };
 }
 

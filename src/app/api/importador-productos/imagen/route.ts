@@ -16,6 +16,8 @@ export async function GET(request: Request) {
   if (mediaId) {
     const { data, error } = await session.db.from("mhd_importer_media").select("content_type,bytes,storage_path").eq("id", mediaId).maybeSingle();
     if (error || !data) return new Response("No existe.", { status: 404 });
+    // Un vídeo ya subido a Shopify se borra de aquí (releaseUploadedVideos): se ve en la ficha de la tienda.
+    if (!data.storage_path && !data.bytes) return new Response("Ya está en Shopify y se borró de aquí.", { status: 404 });
     return new Response(Buffer.from(await mediaBytes(session.db, data)), { headers: { "Content-Type": data.content_type, "Cache-Control": "private, max-age=3600" } });
   }
   const url = params.get("url") ?? "";
