@@ -336,13 +336,15 @@ enlace. Las dos definiciones (fijadas en la ficha del pedido) las crea
   con él la primera factura real. Mientras esté apagado no se envía nada ni se
   marca nada en `facturas_cliente`; al encenderlo saldrán de golpe todas las
   pendientes desde el corte.
-- **Facturas llegadas y PDF adjunto (2-12-2026).** Desde el 2-12 MHD ya manda
-  las facturas: 16 en 15 pedidos, con el logotipo de mihogar digital (MHD lo
-  cambiará al de Electrónica Vicente; el PDF se genera en cada descarga del enlace,
-  público y sin sesión). El correo de factura lleva solo las facturas nuevas de
-  cada vez (no repite las anteriores, decidido con David) y ahora **las adjunta**:
-  descarga cada PDF del enlace de MHD (`invoiceAttachments`); si alguna falla, sale
-  sin adjuntos y con los botones, que van siempre. Sigue apagado.
+- **Facturas llegadas (2-12-2026).** Desde el 2-12 MHD ya manda las facturas:
+  16 en 15 pedidos, con el logotipo de mihogar digital (MHD lo cambiará al de
+  Electrónica Vicente; el PDF se genera en cada descarga del enlace, público y sin
+  sesión). Decidido con David ese día: el correo de factura lleva solo las
+  facturas nuevas de cada vez (no repite las anteriores), **sin adjuntos** (un
+  botón de descarga por factura; se probó adjuntar y se descartó), avisa de que
+  «podrías recibir más facturas en relación con este pedido» y sale de
+  `soporte@mail.electronicavicente.com`, que también recibe las respuestas (el
+  helpdesk). Sigue apagado.
 
 ### Marcar como enviado en Shopify (10-10-2026, en pruebas)
 
