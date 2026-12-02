@@ -118,17 +118,27 @@ function layout(title: string, tag: string, preheader: string, body: string) {
 </td></tr></table></body></html>`;
 }
 
+// Número de factura como sale en el PDF (David, 2026-12-02: en el botón): MHD la llama «2026_T13_3.pdf» y en la factura
+// es «T13/3». Sin nombre se toma del enlace («…/2026/T13_3.pdf»); si no encaja, null y el botón no lleva número.
+export function invoiceNumber(invoice: ShopifyInvoice) {
+  let name = invoice.nombre ?? "";
+  if (!name) try { name = decodeURIComponent(new URL(invoice.url).pathname.split("/").pop() ?? ""); } catch { /* enlace raro */ }
+  const match = /^(?:\d{4}_)?([A-Za-z0-9]+)_(\d+)(?:\.pdf)?$/i.exec(name.trim());
+  return match ? `${match[1].toUpperCase()}/${match[2]}` : null;
+}
+
 export function invoiceEmail(input: { orderName: string; firstName: string | null; invoices: ShopifyInvoice[]; statusUrl: string | null }) {
   const several = input.invoices.length > 1;
   const title = several ? `Tus facturas del pedido ${input.orderName}` : `Tu factura del pedido ${input.orderName}`;
   const greeting = input.firstName ? `Hola, ${input.firstName}:` : "Hola:";
   const intro = several ? `Ya tienes disponibles las facturas de tu pedido ${input.orderName}. Puedes descargarlas cuando quieras:` : `Ya tienes disponible la factura de tu pedido ${input.orderName}. Puedes descargarla cuando quieras:`;
-  const buttons = input.invoices.map((invoice) => `${several && invoice.nombre ? `<div style="margin-top:18px;font-size:14px;color:${C.suave};">${escapeHtml(invoice.nombre)}</div>` : ""}${button(invoice.url, "Descargar factura")}`).join("");
+  const label = (invoice: ShopifyInvoice) => { const number = invoiceNumber(invoice); return number ? `Descargar factura ${number}` : "Descargar factura"; };
+  const buttons = input.invoices.map((invoice) => button(invoice.url, label(invoice))).join("");
   // Una factura por entrega (MHD): pueden llegar más del mismo pedido más tarde (David, 2026-12-02).
   const more = "Podrías recibir más facturas en relación con este pedido.";
   const orderLink = input.statusUrl ? `<p style="margin:22px 0 0;font-size:15px;"><a href="${escapeHtml(input.statusUrl)}" target="_blank" style="color:${C.azul};font-weight:700;text-decoration:none;">Ver mi pedido &rarr;</a></p>` : "";
   const html = layout(title, several ? "Facturas" : "Factura", `${title}. Descárgala desde este correo.`, `<p style="margin:0 0 6px;">${escapeHtml(greeting)}</p><p style="margin:0;">${escapeHtml(intro)}</p>${buttons}<p style="margin:22px 0 0;font-size:14px;color:${C.suave};">${escapeHtml(more)}</p>${orderLink}`);
-  const text = [greeting, "", intro, "", ...input.invoices.map((invoice) => `${invoice.nombre ?? "Factura"}: ${invoice.url}`), "", more, ...(input.statusUrl ? ["", `Ver mi pedido: ${input.statusUrl}`] : []), "", "¿Alguna duda con tu pedido? Responde a este correo o escríbenos desde electronicavicente.com/pages/contacto.", "", "Electrónica Vicente"].join("\n");
+  const text = [greeting, "", intro, "", ...input.invoices.map((invoice) => `${invoiceNumber(invoice) ? `Factura ${invoiceNumber(invoice)}` : "Factura"}: ${invoice.url}`), "", more, ...(input.statusUrl ? ["", `Ver mi pedido: ${input.statusUrl}`] : []), "", "¿Alguna duda con tu pedido? Responde a este correo o escríbenos desde electronicavicente.com/pages/contacto.", "", "Electrónica Vicente"].join("\n");
   return { subject: title, html, text };
 }
 
