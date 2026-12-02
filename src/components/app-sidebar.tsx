@@ -39,7 +39,7 @@ const navigation: { label: string | null; entries: NavEntry[] }[] = [
   // Facturas de Navision por pedido, factura, DNI, nombre o teléfono (2026-12-02). La cuenta de tiendas solo ve esta
   // pantalla, sin este menú (src/lib/acceso-tienda.ts).
   { label: "Tiendas", entries: [
-    { section: "storeInvoices", href: "/facturas", label: "Facturas", icon: "orders" },
+    { section: "storeInvoices", href: "/facturas", label: "Facturas de Navision", icon: "orders" },
   ] },
   { label: "Pladisel (antiguo)", entries: [
     { section: "supabase", href: "/importar-datos-sql-server", label: "Importar de SQL Server", icon: "database" },

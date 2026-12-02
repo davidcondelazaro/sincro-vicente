@@ -100,7 +100,7 @@ export function FacturasPage({ modo, email }: { modo: "equipo" | "tienda"; email
   const etiqueta = (tipo: string) => <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset ${TIPO_CLASE[tipo] ?? "bg-zinc-100 text-zinc-700 ring-zinc-500/20"}`}>{tipo}</span>;
 
   const contenido = <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-10">
-    <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Facturas</h1>
+    <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Facturas de Navision</h1>
     <p className="mt-1 text-sm text-zinc-600">Busca facturas de clientes y descarga su PDF.</p>
 
     <form onSubmit={buscar} className="mt-6 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5"><div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -161,7 +161,7 @@ export function FacturasPage({ modo, email }: { modo: "equipo" | "tienda"; email
 
   if (modo === "equipo") return <div className="min-h-screen bg-zinc-50 lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]"><AppSidebar active="storeInvoices" userEmail={email} /><div className="pt-16 lg:pt-0">{contenido}</div></div>;
 
-  return <div className="min-h-screen bg-zinc-50"><title>Facturas · Electrónica Vicente</title>
+  return <div className="min-h-screen bg-zinc-50"><title>Facturas de Navision · Electrónica Vicente</title>
     <header className="border-b border-zinc-200 bg-white">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <Image src="/electronica-vicente.svg" alt="Electrónica Vicente" width={2124} height={462} priority className="h-auto w-36 sm:w-44" />
