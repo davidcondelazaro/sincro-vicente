@@ -10,11 +10,9 @@ import { readTiendaSession, TIENDA_COOKIE } from "@/lib/acceso-tienda";
 export const CAMPOS = ["pedido", "factura", "dni", "nombre", "telefono"] as const;
 export type Campo = (typeof CAMPOS)[number];
 export const PATRON_FACTURA = /^[A-Z]{2,4}[A-Z0-9-]{4,20}$/;
-// Anticipos de tienda (VFP…) y sus abonos (VBP…): fuera de la pantalla (David, 2026-12-02); se compensan a cero y sus
-// PDF no están en el servidor de facturas.
-// Interruptor: false = se enseñan también los anticipos (quitado un momento a petición de David, 2026-12-02).
-export const OCULTAR_ANTICIPOS = false;
-export const esAnticipo = (numero: string) => OCULTAR_ANTICIPOS && /^V[FB]P/i.test(numero);
+// Anticipos de tienda (VFP…) y sus abonos (VBP…): se compensan a cero y sus PDF no están en el servidor de facturas.
+// Solo salen si se marca «Mostrar anticipos» en la búsqueda, y nunca con botón de PDF (David, 2026-12-02).
+export const esAnticipo = (numero: string) => /^V[FB]P/i.test(numero);
 
 export type Factura = {
   num_factura: string; fecha: string | null; importe_total: number | string | null; num_pedido: string | null; ref_cliente: string | null;
