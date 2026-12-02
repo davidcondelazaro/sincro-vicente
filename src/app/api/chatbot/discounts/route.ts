@@ -19,7 +19,8 @@ export async function GET() {
   }
 }
 
-// { id, botAllowed, botNote }: solo se pueden permitir los abiertos a cualquier cliente.
+// { id, botAllowed, botNote }. Los restringidos (open_to_all = false, p. ej. suscriptores) también se pueden permitir:
+// Elvi cuenta el descuento y sus condiciones, pero nunca da el código (chatbot-vicente, desde el 2026-11-26).
 export async function PUT(request: Request) {
   const email = await sessionEmail();
   if (!email) return json({ error: "Necesitas iniciar sesión." }, 401);
@@ -28,10 +29,9 @@ export async function PUT(request: Request) {
   if (!Number.isInteger(id) || id <= 0) return json({ error: "Cupón no válido." }, 400);
   try {
     const db = createChatbotClient();
-    const { data: current, error: readError } = await db.from("discounts").select("open_to_all").eq("id", id).maybeSingle();
+    const { data: current, error: readError } = await db.from("discounts").select("id").eq("id", id).maybeSingle();
     if (readError) throw readError;
     if (!current) return json({ error: "Ese cupón ya no existe en Shopify." }, 404);
-    if (body?.botAllowed === true && !current.open_to_all) return json({ error: "Este cupón está restringido a algunos clientes: el chatbot no puede darlo." }, 400);
     const note = typeof body?.botNote === "string" ? body.botNote.trim().slice(0, 500) || null : null;
     const { data, error } = await db.from("discounts")
       .update({ bot_allowed: body?.botAllowed === true, bot_note: note, updated_by: email, updated_at: new Date().toISOString() })

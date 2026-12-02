@@ -49,7 +49,7 @@ export function ChatbotDiscounts() {
   return <div className="flex flex-col gap-6">
     <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
       <div className="mr-auto max-w-3xl">
-        <p className="text-sm text-zinc-600">El chatbot solo da los cupones que actives aquí, y solo mientras estén activos en Shopify, dentro de sus fechas y con usos disponibles. Solo se pueden activar los abiertos a cualquier cliente. Si borras o desactivas un descuento en Shopify, el chatbot deja de darlo en la siguiente actualización (cada 15 minutos) o al pulsar «Actualizar ahora».</p>
+        <p className="text-sm text-zinc-600">El chatbot solo da los cupones que actives aquí, y solo mientras estén activos en Shopify, dentro de sus fechas y con usos disponibles. De los marcados «Solo para algunos clientes» (como los de suscriptores) cuenta el descuento y sus condiciones, pero nunca da el código: le dice al cliente que lo tiene en su email. Si borras o desactivas un descuento en Shopify, el chatbot deja de darlo en la siguiente actualización (cada 15 minutos) o al pulsar «Actualizar ahora».</p>
         {data?.lastSync && <p className="mt-1 text-xs text-zinc-500">Última actualización: {dateFormat.format(new Date(data.lastSync.started_at))}{data.lastSync.status === "error" ? " · con error" : ""}</p>}
       </div>
       <button type="button" disabled={syncing} onClick={() => void syncNow()} className="h-10 cursor-pointer rounded-lg border border-emerald-700 px-4 text-sm font-medium text-emerald-800 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50">{syncing ? "Actualizando…" : "Actualizar ahora"}</button>
@@ -95,8 +95,8 @@ function DiscountCard({ discount, onChange }: { discount: Discount; onChange: (n
       {discount.usage_limit != null && <span>Usos: {discount.used ?? 0} de {discount.usage_limit}</span>}
     </div>
     <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-zinc-100 pt-4">
-      <label className="flex items-center gap-2 pb-2 text-sm font-medium text-zinc-700"><input type="checkbox" checked={discount.bot_allowed} disabled={saving || !discount.open_to_all} onChange={(event) => void save(event.target.checked)} className="h-4 w-4 accent-emerald-700" />El chatbot puede darlo</label>
-      <label className="min-w-64 flex-1 text-xs font-medium text-zinc-500">Nota para el chatbot (opcional)<input value={note} onChange={(event) => setNote(event.target.value)} disabled={!discount.open_to_all} placeholder="Por ejemplo: solo para la primera compra; no acumulable con ofertas" className="mt-1 block h-9 w-full rounded-lg border border-zinc-300 bg-white px-2 text-sm font-normal text-zinc-900" /></label>
+      <label className="flex items-center gap-2 pb-2 text-sm font-medium text-zinc-700"><input type="checkbox" checked={discount.bot_allowed} disabled={saving} onChange={(event) => void save(event.target.checked)} className="h-4 w-4 accent-emerald-700" />El chatbot puede darlo</label>
+      <label className="min-w-64 flex-1 text-xs font-medium text-zinc-500">Nota para el chatbot (opcional)<input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Por ejemplo: solo para la primera compra; no acumulable con ofertas" className="mt-1 block h-9 w-full rounded-lg border border-zinc-300 bg-white px-2 text-sm font-normal text-zinc-900" /></label>
       {note !== (discount.bot_note ?? "") && <button type="button" disabled={saving} onClick={() => void save(discount.bot_allowed)} className="h-9 cursor-pointer rounded-lg border border-emerald-700 px-3 text-sm font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">Guardar nota</button>}
     </div>
     {discount.updated_by && <p className="mt-2 text-xs text-zinc-500">Cambiado por {discount.updated_by}{discount.updated_at ? ` · ${dateFormat.format(new Date(discount.updated_at))}` : ""}</p>}
