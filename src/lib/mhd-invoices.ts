@@ -4,10 +4,10 @@ import { escapeHtml, sendEmail, type SendResult } from "@/lib/email";
 import { orderRefMetafields, type OrderRefInShopify } from "@/lib/mhd-order-ref";
 
 // Facturas de MHD para el cliente (docs/PEDIDOS_MHD_FASE_1.md › Facturas en Shopify y correo de factura):
-// - El metacampo de pedido mhd.facturas (JSON [{ url, nombre }]) lo leen la «Confirmación de envío» de Shopify, Elvi y
-//   el helpdesk.
-// - El correo de factura sale cuando aparece una factura que el cliente no ha recibido: no iba en el correo de envío
-//   (marcado sin «Avisar al cliente») o llegó después. mhd_order_exports.facturas_cliente guarda las ya recibidas.
+// - El metacampo de pedido mhd.facturas_enlaces (lista de URL) lo leen el equipo en la ficha del pedido, Elvi y el
+//   helpdesk. La «Confirmación de envío» de Shopify ya no lleva facturas (David, 2026-12-02).
+// - El correo de factura sale, tras marcar el envío, cada vez que aparece una factura que el cliente no ha recibido;
+//   solo con las nuevas. mhd_order_exports.facturas_cliente guarda las ya recibidas.
 
 export type ShopifyInvoice = { url: string; nombre: string | null };
 export type InvoiceSent = { url: string; via: "envio" | "correo"; at: string; resend_id?: string };
@@ -33,9 +33,12 @@ export async function writeOrderRefToShopify(shopifyOrderId: string, ref: OrderR
   if (data.metafieldsSet.userErrors.length) throw new Error(`Shopify no guardó el número de MHD: ${data.metafieldsSet.userErrors.map((item) => item.message).join("; ")}`);
 }
 
+// Enlaces de las facturas en el pedido: mhd.facturas_enlaces, lista de URL (hasta 128), fijada en la ficha para abrirlas
+// con un clic; de ahí las toman Elvi, el helpdesk y la futura app de la cuenta del cliente. El número (T13/3) sale del
+// enlace (invoiceNumber). Sustituye al JSON mhd.facturas de antes del 2026-12-02 (David).
 export async function writeInvoicesToShopify(shopifyOrderId: string, invoices: ShopifyInvoice[]) {
   const data = await shopify<{ metafieldsSet: { userErrors: { message: string }[] } }>(`mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`,
-    { m: [{ ownerId: shopifyOrderId, namespace: "mhd", key: "facturas", type: "json", value: JSON.stringify(invoices) }] });
+    { m: [{ ownerId: shopifyOrderId, namespace: "mhd", key: "facturas_enlaces", type: "list.url", value: JSON.stringify(invoices.map((invoice) => invoice.url).slice(0, 128)) }] });
   if (data.metafieldsSet.userErrors.length) throw new Error(`Shopify no guardó las facturas: ${data.metafieldsSet.userErrors.map((item) => item.message).join("; ")}`);
 }
 
