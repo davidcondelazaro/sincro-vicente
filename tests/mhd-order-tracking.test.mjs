@@ -65,6 +65,11 @@ test("recogida ya preparada o recogida: no se toca", () => {
   assert.equal(accion.tipo, "ya_hecho");
 });
 
+test("recogida ya marcada «Listo para recoger» (a mano o por el proceso): no se vuelve a marcar (EV99375)", () => {
+  const accion = accionEnShopify({ displayFulfillmentStatus: "UNFULFILLED", fulfillmentOrders: { nodes: [orden({ status: "IN_PROGRESS", assignedLocation: { location: { id: "tienda" } } })] }, fulfillments: [] });
+  assert.deepEqual(accion, { tipo: "ya_hecho", motivo: "ya está listo para recoger en Shopify" });
+});
+
 const envio = (eventos) => ({ id: "f1", status: "SUCCESS", events: { nodes: eventos.map((status) => ({ status })) } });
 const domicilio = { id: "fo2", status: "CLOSED", deliveryMethod: { methodType: "SHIPPING" }, assignedLocation: null, destination: null };
 test("a domicilio: evento «Entregado» en el envío; sin envío marcado se espera; si ya lo tiene, nada", () => {

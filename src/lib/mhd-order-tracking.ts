@@ -202,13 +202,15 @@ export type Accion = { tipo: "listo_recoger"; ids: string[]; mover: Traslado[] }
 export function accionEnShopify(pedido: PedidoEnShopify): Accion {
   const recogida = pedido.fulfillmentOrders.nodes.filter((item) => item.deliveryMethod?.methodType === "PICK_UP");
   if (recogida.length) {
-    const abiertos = recogida.filter((item) => ["OPEN", "IN_PROGRESS"].includes(item.status));
+    // Solo OPEN está pendiente: tras «Listo para recoger» (por el proceso o a mano) queda IN_PROGRESS en la tienda,
+    // y volver a marcarlo repetiría el aviso al cliente (EV99375, 3-12-2026).
+    const abiertos = recogida.filter((item) => item.status === "OPEN");
     const mover = abiertos.flatMap((item) => {
       const destino = item.destination?.location;
       const origen = item.assignedLocation?.location?.id;
       return destino && origen && origen !== destino.id ? [{ id: item.id, origen, destino: destino.id, tienda: destino.name }] : [];
     });
-    return abiertos.length ? { tipo: "listo_recoger", ids: abiertos.map((item) => item.id), mover } : { tipo: "ya_hecho", motivo: `recogida ya cerrada en Shopify (${pedido.displayFulfillmentStatus})` };
+    return abiertos.length ? { tipo: "listo_recoger", ids: abiertos.map((item) => item.id), mover } : { tipo: "ya_hecho", motivo: recogida.some((item) => item.status === "IN_PROGRESS") ? "ya está listo para recoger en Shopify" : `recogida ya cerrada en Shopify (${pedido.displayFulfillmentStatus})` };
   }
   const envios = pedido.fulfillments.filter((item) => item.status === "SUCCESS");
   if (!envios.length) return { tipo: "esperar", motivo: "el envío aún no está marcado en Shopify" };

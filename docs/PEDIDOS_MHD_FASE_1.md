@@ -638,6 +638,12 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   la miró (solo miraba «Enviado») y, aun así, la espera de 24 h la habría retrasado. La
   API de ON TIME seguía en «En Reparto» (otra vez sin la entrega hecha desde el móvil).
   Se marcó a mano.
+- **Recogida ya marcada a mano:** solo se marca «Listo para recoger» si el pedido de
+  preparación sigue `OPEN`. Una vez listo (a mano o por el proceso) queda `IN_PROGRESS`
+  en la tienda y sin acciones disponibles; entonces se apunta como resuelto («ya está
+  listo para recoger en Shopify») sin repetir el traslado ni el correo al cliente.
+  _Motivo (3-12-2026, EV99375):_ David lo marcó a mano antes que el proceso y la
+  simulación iba a marcarlo otra vez porque contaba `IN_PROGRESS` como pendiente.
 - **Un único seguimiento:** con varios (posible envío en partes) o sin enlace, no se
   hace nada y se avisa. El mismo número con y sin el cero delante (`030500000101` y
   `30500000101`, como lo da hoy MHD para TDN) cuenta como uno solo, y se usa siempre el
