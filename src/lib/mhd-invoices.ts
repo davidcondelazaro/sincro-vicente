@@ -6,8 +6,8 @@ import { orderRefMetafields, type OrderRefInShopify } from "@/lib/mhd-order-ref"
 // Facturas de MHD para el cliente (docs/PEDIDOS_MHD_FASE_1.md › Facturas en Shopify y correo de factura):
 // - El metacampo de pedido mhd.facturas_enlaces (lista de URL) lo leen el equipo en la ficha del pedido, Elvi y el
 //   helpdesk. La «Confirmación de envío» de Shopify ya no lleva facturas (David, 2026-12-02).
-// - El correo de factura sale, tras marcar el envío, cada vez que aparece una factura que el cliente no ha recibido;
-//   solo con las nuevas. mhd_order_exports.facturas_cliente guarda las ya recibidas.
+// - El correo de factura sale en cuanto aparece en MHD una factura que el cliente no ha recibido, sea cual sea el
+//   estado del pedido (David, 2026-12-04), salvo si está cancelado en Shopify; solo con las nuevas. mhd_order_exports.facturas_cliente guarda las ya recibidas.
 
 export type ShopifyInvoice = { url: string; nombre: string | null };
 export type InvoiceSent = { url: string; via: "envio" | "correo"; at: string; resend_id?: string };
@@ -149,31 +149,35 @@ export async function sendInvoiceEmail(to: string, email: { subject: string; htm
   return sendEmail({ to: [to], ...email, from: process.env.EMAIL_FROM_CUSTOMER || CUSTOMER_FROM, replyTo: CUSTOMER_REPLY_TO, idempotencyKey });
 }
 
-type PendingRow = { id: string; created_at: string; mhd_order_id: number; mhd_status_payload: { facturas?: { url_factura: string; nombre_factura: string | null }[] } | null; facturas_cliente: InvoiceSent[] | null; order: { shopify_order_id: string; shopify_order_name: string; email: string | null; shopify_fulfillment_payload: unknown } | null };
+type PendingRow = { id: string; created_at: string; mhd_order_id: number; mhd_status_payload: { facturas?: { url_factura: string; nombre_factura: string | null }[] } | null; facturas_cliente: InvoiceSent[] | null; order: { shopify_order_id: string; shopify_order_name: string; email: string | null; cancelled_at: string | null } | null };
 
-// Envía las facturas que el cliente aún no ha recibido. Solo tras marcar el envío desde sincro-vicente (así el
-// cliente recibe antes la «Confirmación de envío», que desde el 2-12-2026 no lleva facturas); con el interruptor
-// apagado o en pedidos exportados antes de la fecha de corte no hace nada. Devuelve los errores para que quien llama los junte con los suyos.
+// Envía las facturas que el cliente aún no ha recibido, en cuanto MHD las da, esté el pedido enviado, listo para
+// recoger o aún sin salir (David, 2026-12-04: hasta entonces se esperaba a que sincro-vicente marcara el envío, y las
+// recogidas en tienda, que se cierran a mano, nunca la recibían). Nunca a un pedido cancelado en Shopify (EV99357:
+// cancelado y devuelto el 3-12 con la factura de MHD ya hecha). Con el interruptor apagado o en pedidos exportados
+// antes de la fecha de corte no hace nada. Devuelve los errores para que quien llama los junte con los suyos.
 export async function sendPendingInvoiceEmails(db: SupabaseClient, exportIds?: string[]) {
   const errors: string[] = [];
   let sent = 0;
   const settings = await invoiceEmailSettings(db);
   if (!settings.enabled || !settings.since || (exportIds && !exportIds.length)) return { sent, errors };
   let query = db.from("mhd_order_exports")
-    .select("id,created_at,mhd_order_id,mhd_status_payload,facturas_cliente,order:shopify_mhd_orders(shopify_order_id,shopify_order_name,email,shopify_fulfillment_payload)")
+    .select("id,created_at,mhd_order_id,mhd_status_payload,facturas_cliente,order:shopify_mhd_orders(shopify_order_id,shopify_order_name,email,cancelled_at)")
     .eq("status", "exported").gte("created_at", settings.since);
   if (exportIds) query = query.in("id", exportIds);
   const { data, error } = await query;
   if (error) return { sent, errors: [`Correo de factura: ${error.message}`] };
   for (const row of (data ?? []) as unknown as PendingRow[]) {
     const order = row.order;
-    if (!order?.shopify_fulfillment_payload || !order.email) continue;
+    if (!order?.email || order.cancelled_at) continue;
     const received = new Set((row.facturas_cliente ?? []).map((item) => item.url));
     const pending = toShopifyInvoices(row.mhd_status_payload?.facturas ?? []).filter((invoice) => !received.has(invoice.url));
     if (!pending.length) continue;
     try {
-      const info = await shopify<{ order: { statusPageUrl: string | null; customer: { firstName: string | null } | null; shippingAddress: { firstName: string | null } | null } | null }>(
-        `query($id: ID!) { order(id: $id) { statusPageUrl customer { firstName } shippingAddress { firstName } } }`, { id: order.shopify_order_id });
+      const info = await shopify<{ order: { cancelledAt: string | null; statusPageUrl: string | null; customer: { firstName: string | null } | null; shippingAddress: { firstName: string | null } | null } | null }>(
+        `query($id: ID!) { order(id: $id) { cancelledAt statusPageUrl customer { firstName } shippingAddress { firstName } } }`, { id: order.shopify_order_id });
+      // La copia local de Shopify puede ir con retraso: se mira la cancelación en el propio Shopify antes de enviar.
+      if (!info.order || info.order.cancelledAt) continue;
       // Sin adjuntos (David, 2026-12-02): solo los botones para descargarlas.
       const result = await sendInvoiceEmail(order.email, invoiceEmail({ orderName: order.shopify_order_name, firstName: info.order?.customer?.firstName ?? info.order?.shippingAddress?.firstName ?? null, invoices: pending, statusUrl: info.order?.statusPageUrl ?? null }),
         `factura-${row.id}-${createHash("sha256").update(pending.map((invoice) => invoice.url).join("|")).digest("hex").slice(0, 16)}`);
