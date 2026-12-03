@@ -349,7 +349,17 @@ enlace. Las dos definiciones (fijadas en la ficha del pedido) las crea
   botón de descarga por factura; se probó adjuntar y se descartó), avisa de que
   «podrías recibir más facturas en relación con este pedido» y sale de
   `soporte@mail.electronicavicente.com`, que también recibe las respuestas (el
-  helpdesk). Sigue apagado.
+  helpdesk).
+- **Correo de factura encendido (3-12-2026, 23:45 Madrid).** Ese día se volvieron a
+  descargar las 16 facturas y todas salían ya con el logotipo de Electrónica
+  Vicente, el mismo en las 16. David encendió el correo (corte del 14-11 sin
+  tocar; se cambió `factura_correo_activo` directamente en la base). En la lectura de las 23:52 salió
+  el correo de 8 pedidos (EV99348, EV99349 con dos facturas, EV99350, 52, 53, 54, 55
+  y 58). Solo se envía a los pedidos que sincro-vicente ha marcado como enviados en
+  Shopify; el resto (13 con factura ese día, entre ellos EV99344, 45, 51 y 57, que
+  MHD ya da como «Enviado») espera a que se marquen. Lo enviado queda en
+  `mhd_order_exports.facturas_cliente` (enlace, fecha, vía y id de Resend); no se ve
+  en Shopify ni en utils.
 
 ### Marcar como enviado en Shopify (10-10-2026, en pruebas)
 
@@ -585,7 +595,7 @@ automática con corte 2026-11-17T09:05:50Z.
   tienda no se tocan. Cada pedido se intenta una vez: un fallo avisa y se resuelve a mano.
   Si ya estaba marcado en el admin de Shopify, se anota sin avisar.
 - `cancelar_en_shopify_activo` (encendido desde el 14-11) y `factura_correo_activo`
-  (apagado; corte `factura_correo_desde` = 14-11-2026 para que EV61690 la reciba).
+  (encendido desde el 3-12-2026; corte `factura_correo_desde` = 14-11-2026 para que EV61690 la reciba).
 - `pedidos_aviso_sin_exportar_horas` (2): aviso de pagados sin exportar, listos y
   bloqueados con su motivo, de lunes a viernes de 9 a 20 h (Madrid). Una lista igual se
   repite como mucho una vez al día; una distinta avisa al momento.

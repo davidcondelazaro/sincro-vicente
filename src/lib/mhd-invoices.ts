@@ -151,9 +151,9 @@ export async function sendInvoiceEmail(to: string, email: { subject: string; htm
 
 type PendingRow = { id: string; created_at: string; mhd_order_id: number; mhd_status_payload: { facturas?: { url_factura: string; nombre_factura: string | null }[] } | null; facturas_cliente: InvoiceSent[] | null; order: { shopify_order_id: string; shopify_order_name: string; email: string | null; shopify_fulfillment_payload: unknown } | null };
 
-// Envía las facturas que el cliente aún no ha recibido. Solo tras marcar el envío desde sincro-vicente (antes, la
-// factura irá en la «Confirmación de envío»); con el interruptor apagado o en pedidos exportados antes de la fecha de
-// corte no hace nada. Devuelve los errores para que quien llama los junte con los suyos.
+// Envía las facturas que el cliente aún no ha recibido. Solo tras marcar el envío desde sincro-vicente (así el
+// cliente recibe antes la «Confirmación de envío», que desde el 2-12-2026 no lleva facturas); con el interruptor
+// apagado o en pedidos exportados antes de la fecha de corte no hace nada. Devuelve los errores para que quien llama los junte con los suyos.
 export async function sendPendingInvoiceEmails(db: SupabaseClient, exportIds?: string[]) {
   const errors: string[] = [];
   let sent = 0;
