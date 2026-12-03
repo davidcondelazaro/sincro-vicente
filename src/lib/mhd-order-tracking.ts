@@ -6,7 +6,8 @@
 //   (mhd-order-delivery.ts).
 // - leerOnTimeApi / lecturaOnTimeApi: la API de ON TIME (developer.ontime.es), segunda opinión de su página (26-11-2026).
 // - leerCtt / lecturaCtt: CTT Express, cuya página no trae el seguimiento (lo carga con JavaScript) (27-11-2026).
-// - debeMirarEntrega: nunca antes de 24 h desde el «Enviado» de MHD; a los 10 días se deja de mirar.
+// - debeMirarEntrega: nunca antes de 24 h desde el «Enviado» de MHD (0 h en recogidas); a los 10 días se deja de mirar.
+// - pedidoAVigilar: qué pedidos se miran y con cuánta espera (3-12-2026).
 
 export type EstadoEntrega = "entregado" | "en_reparto" | "en_transito" | "en_preparacion" | "incidencia" | "desconocido";
 export type LecturaEntrega = { estado: EstadoEntrega; texto: string; fecha: string | null; lugar: string | null };
@@ -18,6 +19,14 @@ export function debeMirarEntrega(input: { enviadoAt: string | null; ahora: Date;
   const pasado = input.ahora.getTime() - new Date(input.enviadoAt).getTime();
   if (pasado < input.horasEspera * HORA) return "esperar";
   return pasado > input.diasMaximo * 24 * HORA ? "caducado" : "mirar";
+}
+
+// Qué pedidos se miran (3-12-2026, EV99375): los que MHD da por enviados y también los que ya traen seguimiento aunque
+// MHD siga en «Procesado» (EV99375 llegó a la tienda de Burgos el 3-12 a las 13:11 con MHD aún en «Procesado» desde el
+// 1-12). Nunca los cancelados. Espera: 24 h en envíos a domicilio; ninguna en recogidas en tienda, que llegan en horas.
+export function pedidoAVigilar(input: { enviadoEnMhd: boolean; estadoMhd: string | null | undefined; conSeguimiento: boolean; recogida: boolean }) {
+  const mirar = !/cancel/i.test(input.estadoMhd ?? "") && (input.enviadoEnMhd || input.conSeguimiento);
+  return { mirar, horasEspera: input.recogida ? 0 : 24 };
 }
 
 // Hora de Madrid de la página (fecha y hora sueltas) → instante ISO

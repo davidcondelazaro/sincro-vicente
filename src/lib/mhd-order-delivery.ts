@@ -5,13 +5,15 @@ import { anthropicKey, costUsd, createStreamed, PROCESSOR_MODEL } from "@/lib/mh
 import { enviadoEnMhd, horaEnMadrid, type Seguimiento } from "@/lib/mhd-order-auto-rules";
 import { orderAlert, orderSettings } from "@/lib/mhd-order-auto";
 import { logOrderEvent } from "@/lib/mhd-order-events";
+import { puntoDeRecogida, type PedidoConEntrega } from "@/lib/mhd-order-lines";
 import { shopify } from "@/lib/mhd-order-fulfill";
-import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
+import { accionEnShopify, debeMirarEntrega, elegirLectura, pedidoAVigilar, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas, 20-11-2026). Cada hora de 8 a 21 (Madrid),
 // con el interruptor pedidos_entrega_auto_activo:
-// - Solo pedidos que MHD da por enviados, con un único seguimiento y como pronto 24 h después del «Enviado». A los
-//   10 días sin entregar se deja de mirar y se avisa.
+// - Pedidos que MHD da por enviados o que ya traen seguimiento (aunque MHD siga en «Procesado»), con un único
+//   seguimiento y como pronto 24 h después del «Enviado» (o del último cambio de MHD); en recogidas en tienda, sin
+//   espera (3-12-2026, EV99375). A los 10 días sin entregar se deja de mirar y se avisa.
 // - TDN y ON TIME se leen sin IA. Un transportista nuevo lo lee Haiku, y solo si la página ha cambiado desde la
 //   última vez (huella del texto). Solo se actúa si la IA lo tiene claro; si no, aviso.
 // - ON TIME se consulta además en su API (ONTIME_API_KEY, con el código postal que da MHD), como segunda opinión:
@@ -23,7 +25,6 @@ import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, LECTORE
 //   write_fulfillments (añadido el 20-11-2026).
 // Estado de cada seguimiento en mhd_order_deliveries; lo hecho, en mhd_sync_events (sync «pedidos»).
 
-const HORAS_ESPERA = 24;
 const DIAS_MAXIMO = 10;
 const HORARIO = { desde: 8, hasta: 21 }; // ambas incluidas
 const DAY = 24 * 60;
@@ -49,7 +50,7 @@ async function lecturaApi(codigo: string, numero: string, cp: string | null | un
 type Fila = {
   id: string; mhd_order_id: number; mhd_status: string | null; mhd_status_updated_at: string | null;
   mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: (Seguimiento & { carrier_code?: string | null; zip_code?: string | null })[]; arr_estados?: { estado?: string | null; fecha?: number | string | null }[] } | null;
-  order: { id: string; shopify_order_id: string; shopify_order_name: string; cancelled_at: string | null } | null;
+  order: { id: string; shopify_order_id: string; shopify_order_name: string; cancelled_at: string | null; fulfillmentOrders: PedidoConEntrega["fulfillmentOrders"] } | null;
 };
 type Entrega = { id: string; export_id: string; page_hash: string | null; checks: number; ai_calls: number; resultado: string | null; estado: string | null };
 
@@ -147,12 +148,18 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
   }
 
   const { data, error } = await db.from("mhd_order_exports")
-    .select("id,mhd_order_id,mhd_status,mhd_status_updated_at,mhd_status_payload,order:shopify_mhd_orders!inner(id,shopify_order_id,shopify_order_name,cancelled_at)")
+    .select("id,mhd_order_id,mhd_status,mhd_status_updated_at,mhd_status_payload,order:shopify_mhd_orders!inner(id,shopify_order_id,shopify_order_name,cancelled_at,fulfillmentOrders:source_payload->fulfillmentOrders)")
     .eq("status", "exported").not("mhd_order_id", "is", null);
   if (error) throw new Error(`No se pudieron leer los pedidos exportados: ${error.message}`);
+  const vigilar = (fila: Fila) => pedidoAVigilar({
+    enviadoEnMhd: enviadoEnMhd(fila.mhd_status_payload?.id_estado_cliente, fila.mhd_status_payload?.estado_cliente ?? fila.mhd_status),
+    estadoMhd: fila.mhd_status_payload?.estado_cliente ?? fila.mhd_status,
+    conSeguimiento: (fila.mhd_status_payload?.seguimiento ?? []).some((item) => item.tracking_number?.trim() && item.carrier_url?.trim()),
+    recogida: Boolean(fila.order && puntoDeRecogida({ fulfillmentOrders: fila.order.fulfillmentOrders })),
+  });
   const filas = ((data ?? []) as unknown as Fila[]).filter((fila) => fila.order && !fila.order.cancelled_at
     && (!opciones.pedido || fila.order.shopify_order_name === opciones.pedido)
-    && enviadoEnMhd(fila.mhd_status_payload?.id_estado_cliente, fila.mhd_status_payload?.estado_cliente ?? fila.mhd_status));
+    && vigilar(fila).mirar);
   if (!filas.length) return resultado;
   const { data: guardadas } = await db.from("mhd_order_deliveries").select("id,export_id,page_hash,checks,ai_calls,resultado,estado").in("export_id", filas.map((fila) => fila.id));
   const porExport = new Map(((guardadas ?? []) as Entrega[]).map((item) => [item.export_id, item]));
@@ -162,7 +169,7 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
     const previa = porExport.get(fila.id);
     if (previa?.resultado) continue; // ya resuelto: no se vuelve a mirar
     const enviado = enviadoDesde(fila);
-    const momento = debeMirarEntrega({ enviadoAt: enviado, ahora, horasEspera: HORAS_ESPERA, diasMaximo: DIAS_MAXIMO });
+    const momento = debeMirarEntrega({ enviadoAt: enviado, ahora, horasEspera: vigilar(fila).horasEspera, diasMaximo: DIAS_MAXIMO });
     if (momento === "esperar") continue;
     const seguimientos = (fila.mhd_status_payload?.seguimiento ?? []).filter((item) => item.tracking_number?.trim() && item.carrier_url?.trim());
     const base = { export_id: fila.id, order_name: nombre, enviado_at: enviado, updated_at: ahora.toISOString() };

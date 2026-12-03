@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt } from "../src/lib/mhd-order-tracking.ts";
+import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt, pedidoAVigilar } from "../src/lib/mhd-order-tracking.ts";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas). Páginas inventadas con la forma de las reales.
 
@@ -118,4 +118,15 @@ test("CTT Express: el último estado de su consulta directa, con el número larg
   assert.equal(numeroCtt("https://www.cttexpress.com/localizador-de-envios/?sc=0018340018348638172981"), "0018340018348638172981");
   assert.equal(numeroCtt("https://www.cttexpress.com/localizador-de-envios/"), null);
   assert.equal(numeroCtt("no es un enlace"), null);
+});
+
+// EV99375 (3-12-2026): recogida en Burgos entregada por ON TIME con MHD aún en «Procesado»
+test("qué pedidos se miran: también con seguimiento aunque MHD no diga «Enviado»; en recogidas, sin espera", () => {
+  assert.deepEqual(pedidoAVigilar({ enviadoEnMhd: false, estadoMhd: "Procesado", conSeguimiento: true, recogida: true }), { mirar: true, horasEspera: 0 });
+  assert.deepEqual(pedidoAVigilar({ enviadoEnMhd: false, estadoMhd: "Procesado", conSeguimiento: true, recogida: false }), { mirar: true, horasEspera: 24 });
+  assert.equal(pedidoAVigilar({ enviadoEnMhd: false, estadoMhd: "Procesado", conSeguimiento: false, recogida: true }).mirar, false);
+  assert.equal(pedidoAVigilar({ enviadoEnMhd: true, estadoMhd: "Enviado", conSeguimiento: false, recogida: false }).mirar, true);
+  assert.equal(pedidoAVigilar({ enviadoEnMhd: false, estadoMhd: "Cancelado", conSeguimiento: true, recogida: true }).mirar, false);
+  const enviado = "2026-12-01T21:54:51Z"; // último cambio de MHD de EV99375
+  assert.equal(debeMirarEntrega({ enviadoAt: enviado, ahora: new Date("2026-12-01T22:00:00Z"), horasEspera: 0, diasMaximo: 10 }), "mirar");
 });

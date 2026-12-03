@@ -627,9 +627,17 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   (quizá la fecha de ayer): mirarlo con el próximo pedido a domicilio.
 - **Cuándo se mira:** tarea `sincro-vicente-pedidos-entregas`, cada hora a los :20; el
   código solo actúa de 8 a 21 (hora de Madrid). Solo pedidos exportados, sin cancelar,
-  que MHD da por enviados. **Nunca antes de 24 h** desde el «Enviado» de MHD (la fecha
-  de ese estado en su historial). A los **10 días** sin entregar se deja de mirar y se
-  avisa. Un pedido resuelto no se vuelve a mirar.
+  que MHD da por enviados **o que ya traen seguimiento aunque MHD siga en «Procesado»**
+  (3-12-2026). A domicilio, **nunca antes de 24 h** desde el «Enviado» de MHD (la fecha
+  de ese estado en su historial; sin «Enviado», la del último cambio); **en recogidas
+  en tienda, sin espera**. A los **10 días** sin entregar se deja de mirar y se avisa. Un
+  pedido resuelto no se vuelve a mirar.
+  _Motivo (3-12-2026, EV99375):_ recogida en Electrónica Vicente; MHD seguía en
+  «Procesado» desde el 1-12 aunque ya daba el seguimiento de ON TIME, y ON TIME la
+  entregó en la tienda de Burgos el 3-12 a las 13:11 («Entregada movil»). El proceso no
+  la miró (solo miraba «Enviado») y, aun así, la espera de 24 h la habría retrasado. La
+  API de ON TIME seguía en «En Reparto» (otra vez sin la entrega hecha desde el móvil).
+  Se marcó a mano.
 - **Un único seguimiento:** con varios (posible envío en partes) o sin enlace, no se
   hace nada y se avisa. El mismo número con y sin el cero delante (`030500000101` y
   `30500000101`, como lo da hoy MHD para TDN) cuenta como uno solo, y se usa siempre el
