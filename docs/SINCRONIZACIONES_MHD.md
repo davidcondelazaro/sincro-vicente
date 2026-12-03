@@ -94,7 +94,8 @@ El precio de compra va a Shopify como **coste por artículo** de la variante (`i
 - **Altas y refrescos del importador** (`shopify-draft.ts`): el coste va en `productSet`, junto al precio, y queda apuntado en `mhd_shopify_price_stock.cost`.
 - **Sincronización cada 30 min** (`price-stock-sync.ts`): `mhd_price_stock_changes` devuelve también el coste y el último enviado (`sent_cost`). Si cambia el coste, aunque el PVP no cambie, se manda la variante con precio y coste en la misma llamada (o en la operación masiva, desde 1.000 cambios). Cada cambio queda en `mhd_sync_events` con `kind = 'coste'`. Si la operación masiva falla en algún producto, se le borran precio y coste enviados para repetirlo en la vuelta siguiente.
 - **Carga inicial:** la hace la propia sincronización la primera vez, porque ningún producto tiene coste enviado: una operación masiva con todos los productos de la última lectura. Los que no vienen en la lectura (agotados en MHD) cogen el coste cuando vuelvan.
-- **Fuera:** productos que no son de MHD (otros proveedores, tienda antigua) y las garantías de Garantía3, que no están en `store_shopify_ids`.
+- **Fuera:** productos que no son de MHD (otros proveedores, tienda antigua).
+- **Garantías de Garantía3 (David, 2026-12-02: «se puede meter en las garantías»):** no están en `store_shopify_ids` ni en el listado de MHD, así que la sincronización no las ve. Coste puesto a mano en las 22 el 2-12, con el `triple_neto` del bloque `garantia3` de las fichas (descarga del 14-11, `outputs/mhd-garantias-distintas-2026-11-14.json`; la tarifa de MHD del 16-11 no trae precio de compra), redondeado a 2 decimales. En todas queda por debajo del precio de venta. Si MHD cambia ese triple neto, hay que volver a ponerlo a mano.
 - Los pedidos anteriores no tienen coste en los informes de beneficio: Shopify guarda el coste en el momento de cada pedido.
 
 ## Stock y pedidos: se fijan las unidades «en existencia» (David, 2026-10-29)
