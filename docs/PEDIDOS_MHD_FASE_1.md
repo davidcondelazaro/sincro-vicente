@@ -355,11 +355,19 @@ enlace. Las dos definiciones (fijadas en la ficha del pedido) las crea
   Vicente, el mismo en las 16. David encendió el correo (corte del 14-11 sin
   tocar; se cambió `factura_correo_activo` directamente en la base). En la lectura de las 23:52 salió
   el correo de 8 pedidos (EV99348, EV99349 con dos facturas, EV99350, 52, 53, 54, 55
-  y 58). Solo se envía a los pedidos que sincro-vicente ha marcado como enviados en
-  Shopify; el resto (13 con factura ese día, entre ellos EV99344, 45, 51 y 57, que
-  MHD ya da como «Enviado») espera a que se marquen. Lo enviado queda en
+  y 58). Lo enviado queda en
   `mhd_order_exports.facturas_cliente` (enlace, fecha, vía y id de Resend); no se ve
   en Shopify ni en utils.
+- **Factura en cuanto llega (4-12-2026).** Hasta entonces el correo esperaba a que
+  sincro-vicente marcara el envío en Shopify, y las recogidas en tienda (EV99344,
+  45, 51), que se cierran a mano, nunca lo habrían recibido. David decidió que la
+  factura se mande en cuanto MHD la da, sea cual sea el estado del pedido. Única
+  excepción: pedidos cancelados en Shopify (se mira la copia local y, antes de
+  enviar, el propio Shopify). Caso: EV99357, recogida en Yois, cancelada y devuelta
+  por Daniel el 3-12 a petición de la clienta, con la factura de MHD (T13/14) ya
+  hecha; no recibe correo y hay que pedir a MHD el abono. Publicado el 4-12 a las
+  00:10; en la lectura de las 00:12 salieron los 12 que faltaban (EV99344, 45, 51,
+  56, 59, 60, 61, 62, 64, 65, 71 y 73) y EV99357 quedó fuera.
 
 ### Marcar como enviado en Shopify (10-10-2026, en pruebas)
 
