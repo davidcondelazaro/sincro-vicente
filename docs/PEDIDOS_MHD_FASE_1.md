@@ -259,9 +259,9 @@ su enlace, y los enlaces a las facturas.
 **Facturas en Shopify (4-11-2026).** Cada lectura del pedido en MHD (botón
 «Actualizar desde MHD» y tarea diaria de Garantía3, las dos por
 `refreshMhdStatuses` en `src/lib/mhd-order-sync.ts`) escribe las facturas en el
-metacampo de pedido `mhd.facturas_enlaces` («MHD · Facturas», **lista de
-URL**, hasta 128, fijada en la ficha: se abren con un clic) con
-`metafieldsSet`. El número de cada factura (T13/3) sale del propio enlace. De
+metacampo de pedido `mhd.facturas` («MHD · Facturas», **lista de enlaces**,
+hasta 128, fijada en la ficha: se ve «Factura T13/3» y abre el PDF con un clic)
+con `metafieldsSet`. El número de cada factura (T13/3) sale del nombre del PDF. De
 ahí las toman el equipo, Elvi (solo para saber si hay factura; el enlace nunca
 lo da en el chat) y el helpdesk de Aligeria; mostrarlas en la cuenta del
 cliente queda para una extensión de app.
@@ -270,6 +270,13 @@ cliente queda para una extensión de app.
   `[{ "url", "nombre" }]`, que no se podía abrir con un clic. Se creó el de
   enlaces, se rellenaron los 15 pedidos con factura y se borró el JSON con sus
   valores. La definición la crea `scripts/crear-metacampos-pedido-mhd.mjs`.
+- **Cambio del 4-12-2026 (David):** la lista de URL (`mhd.facturas_enlaces`)
+  solo enseñaba la dirección larga. Se pasó a `mhd.facturas`, tipo lista de
+  enlaces (`[{ "text": "Factura T13/3", "url" }]`); Shopify no deja cambiar el tipo
+  de un campo, así que es un campo nuevo. Se rellenaron los 39 pedidos exportados
+  desde la base (sin leer Shopify) y Elvi lo lee desde ese día. Mientras el
+  helpdesk no lo lea, sincro escribe también el antiguo, renombrado «MHD ·
+  Facturas (antiguo)»; después se borra.
 
 - Solo se escribe si la lista cambia respecto a la última escrita, que se guarda
   en `mhd_status_payload.facturas_en_shopify`. No se lee el metacampo en
@@ -287,18 +294,23 @@ enviado».
 Shopify y al helpdesk»).** Código en `src/lib/mhd-order-ref.ts`. Cada lectura de
 estados (`refreshMhdStatuses`) escribe en el pedido de Shopify:
 
-- `mhd.pedido` («MHD · Pedido», texto, **filtrable**): el número que conoce la
-  gente, `id_transaccion` (W261201064220). Filtrable para buscar pedidos por él
-  en el admin de Shopify y desde el helpdesk (`metafields.mhd.pedido:…`).
-- `mhd.pedido_url` («MHD · Ver pedido», enlace): la ficha en el panel de MHD con
-  el id interno, `https://www.mihogardigital.es/panel/#/pedidos/64220`.
+- `mhd.pedido_enlace` («MHD · Pedido», tipo enlace, desde el 4-12-2026): se ve
+  el número que conoce la gente, `id_transaccion` (W261201064220), y abre la ficha
+  en el panel de MHD con el id interno,
+  `https://www.mihogardigital.es/panel/#/pedidos/64220` (pide usuario de MHD).
+- `mhd.pedido` («MHD · Pedido (búsqueda)», texto, **filtrable**): el mismo número,
+  para buscar pedidos por él en el admin de Shopify y desde el helpdesk
+  (`metafields.mhd.pedido:…`). Se queda porque el tipo enlace no sirve para buscar.
+- `mhd.pedido_url` («MHD · Ver pedido», URL): el enlace solo, del 1 al 4-12-2026.
+  Se sigue escribiendo hasta que el helpdesk lea `mhd.pedido_enlace`; después se
+  borra.
 
 Como las facturas: solo si cambia respecto a lo último escrito
 (`mhd_status_payload.pedido_en_shopify`, `{ id, numero }`), sin leer Shopify.
 Al reexportar un pedido se borra ese registro y se escriben los números nuevos.
 Los pedidos ya exportados se rellenan solos en las primeras pasadas: como mucho
 40 escrituras por pasada para no alargar la tarea. Sin número W solo va el
-enlace. Las dos definiciones (fijadas en la ficha del pedido) las crea
+enlace. Las definiciones (fijadas en la ficha del pedido) las crea
 `node --env-file=.env.local scripts/crear-metacampos-pedido-mhd.mjs --aplicar`
 (sin `--aplicar` solo dice qué haría). Lo lee el helpdesk de Aligeria.
 
