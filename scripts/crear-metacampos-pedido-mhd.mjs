@@ -1,7 +1,8 @@
-// Definiciones de los metacampos de pedido con el número de MHD (src/lib/mhd-order-ref.ts):
-// «MHD · Pedido» (mhd.pedido, texto, filtrable), «MHD · Ver pedido» (mhd.pedido_url, enlace) y «MHD · Facturas»
-// (mhd.facturas_enlaces, lista de enlaces), fijadas en la ficha
-// del pedido detrás de las que ya hay. Sin --aplicar solo dice qué haría. Repetible: lo que ya existe no se toca.
+// Definiciones de los metacampos de pedido de MHD (src/lib/mhd-order-ref.ts, src/lib/mhd-invoices.ts), fijadas en la
+// ficha del pedido detrás de las que ya hay. Desde el 2026-12-04 (David) son de tipo enlace (texto + dirección):
+// «MHD · Pedido» (mhd.pedido_enlace: W261114062671 → panel de MHD) y «MHD · Facturas» (mhd.facturas: «Factura T13/4» →
+// PDF). mhd.pedido sigue como texto filtrable para buscar por el número W (helpdesk), con otro nombre.
+// Sin --aplicar solo dice qué haría. Repetible: crea lo que falta y corrige el nombre si es otro; nada más.
 //   node --env-file=.env.local scripts/crear-metacampos-pedido-mhd.mjs [--aplicar]
 
 const apply = process.argv.includes("--aplicar");
@@ -16,20 +17,34 @@ async function shopify(query, variables = {}) {
 }
 
 const DEFINITIONS = [
-  { namespace: "mhd", key: "pedido", name: "MHD · Pedido", type: "single_line_text_field", description: "Número del pedido en MHD (W…). Lo escribe sincro-vicente al leer los estados de MHD.", capabilities: { adminFilterable: { enabled: true } } },
+  // Solo para buscar y filtrar por el número W (el tipo enlace no sirve para eso); en la ficha se ve mhd.pedido_enlace.
+  { namespace: "mhd", key: "pedido", name: "MHD · Pedido (búsqueda)", type: "single_line_text_field", description: "Número del pedido en MHD (W…), para buscar y filtrar. Lo escribe sincro-vicente al leer los estados de MHD.", capabilities: { adminFilterable: { enabled: true } } },
+  // Sustituidas el 2026-12-04 por las de tipo enlace; se borran cuando nadie las lea.
   { namespace: "mhd", key: "pedido_url", name: "MHD · Ver pedido", type: "url", description: "Ficha del pedido en el panel de MHD. Lo escribe sincro-vicente al leer los estados de MHD." },
-  // Facturas (David, 2026-12-02): lista de URL, hasta 128, para abrirlas con un clic en la ficha del pedido. Sustituye
-  // al JSON mhd.facturas ([{ url, nombre }]), que se borró ese día con sus valores.
-  { namespace: "mhd", key: "facturas_enlaces", name: "MHD · Facturas", type: "list.url", description: "Un enlace por factura de MHD del pedido. Lo escribe sincro-vicente al leer los estados de MHD." },
+  { namespace: "mhd", key: "facturas_enlaces", name: "MHD · Facturas (antiguo)", type: "list.url", description: "Un enlace por factura de MHD del pedido. Sustituido por mhd.facturas." },
+  // Tipo enlace (David, 2026-12-04): se ve el número y se abre con un clic.
+  { namespace: "mhd", key: "pedido_enlace", name: "MHD · Pedido", type: "link", description: "Número del pedido en MHD (W…), enlazado a su ficha en el panel de MHD (pide usuario de MHD). Lo escribe sincro-vicente." },
+  { namespace: "mhd", key: "facturas", name: "MHD · Facturas", type: "list.link", description: "Una entrada por factura de MHD del pedido: «Factura T13/4», enlazada al PDF. Lo escribe sincro-vicente." },
 ];
 
 const existing = await shopify(`{ metafieldDefinitions(first: 50, ownerType: ORDER, namespace: "mhd") { nodes { id key name pinnedPosition capabilities { adminFilterable { enabled } } } } }`);
 const byKey = new Map(existing.metafieldDefinitions.nodes.map((node) => [node.key, node]));
 
+// Primero los nombres (un nombre nuevo puede ser el que tenía otra definición), luego lo que falta.
+for (const definition of DEFINITIONS) {
+  const current = byKey.get(definition.key);
+  if (!current || current.name === definition.name) continue;
+  if (!apply) { console.log(`Cambiaría el nombre de ${definition.namespace}.${definition.key}: «${current.name}» → «${definition.name}».`); continue; }
+  const updated = await shopify(`mutation($d: MetafieldDefinitionUpdateInput!) { metafieldDefinitionUpdate(definition: $d) { updatedDefinition { name } userErrors { field message } } }`,
+    { d: { namespace: definition.namespace, key: definition.key, ownerType: "ORDER", name: definition.name, description: definition.description } });
+  const result = updated.metafieldDefinitionUpdate;
+  if (result.userErrors.length) throw new Error(`${definition.key}: ${result.userErrors.map((item) => item.message).join("; ")}`);
+  console.log(`Nombre de ${definition.namespace}.${definition.key}: «${current.name}» → «${result.updatedDefinition.name}».`);
+}
 for (const definition of DEFINITIONS) {
   const current = byKey.get(definition.key);
   if (current) {
-    console.log(`Ya existe ${definition.namespace}.${definition.key} («${current.name}», fijada: ${current.pinnedPosition ?? "no"}, filtrable: ${current.capabilities.adminFilterable.enabled ? "sí" : "no"}).`);
+    console.log(`Ya existe ${definition.namespace}.${definition.key} (fijada: ${current.pinnedPosition ?? "no"}, filtrable: ${current.capabilities.adminFilterable.enabled ? "sí" : "no"}).`);
     continue;
   }
   if (!apply) { console.log(`Crearía ${definition.namespace}.${definition.key} «${definition.name}» (${definition.type}), fijada${definition.capabilities ? " y filtrable" : ""}.`); continue; }

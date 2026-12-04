@@ -231,7 +231,7 @@ export async function refreshMhdStatuses(db: SupabaseClient) {
           else errors.push(`Pedido MHD #${item.mhd_order_id}: no se canceló en Shopify. ${(cancellation as { error: string }).error}`);
         }
       }
-      // Facturas en el metacampo mhd.facturas_enlaces (src/lib/mhd-invoices.ts), solo si la lista cambia respecto a la última
+      // Facturas en el metacampo mhd.facturas (src/lib/mhd-invoices.ts), solo si la lista cambia respecto a la última
       // escrita: sin leer Shopify, y lo corregido a mano se respeta hasta que MHD cambie. Sin facturas no se toca.
       if (shopifyInvoices.length && shopifyOrderId && !sameInvoices(shopifyInvoices, invoicesInShopify)) {
         try {
@@ -257,9 +257,9 @@ export async function refreshMhdStatuses(db: SupabaseClient) {
       const statusPayload = {
         estado_cliente: body.data.estado_cliente ?? null, id_estado_cliente: body.data.id_estado_cliente ?? null, arr_estados: body.data.arr_estados ?? [],
         seguimiento: trackingFrom(body.data), facturas: invoices,
-        // Última lista escrita en el metacampo mhd.facturas_enlaces del pedido de Shopify
+        // Última lista escrita en el metacampo mhd.facturas del pedido de Shopify
         facturas_en_shopify: invoicesInShopify,
-        // Último número de MHD escrito en mhd.pedido y mhd.pedido_url del pedido de Shopify: { id, numero }
+        // Último número de MHD escrito en mhd.pedido_enlace, mhd.pedido y mhd.pedido_url del pedido de Shopify: { id, numero }
         pedido_en_shopify: refInShopify,
         // Cancelación en Shopify de un pedido cancelado en MHD: { at, ok, job, error }. Se intenta una sola vez.
         cancelacion_shopify: cancellation,

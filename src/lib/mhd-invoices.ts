@@ -4,8 +4,9 @@ import { escapeHtml, sendEmail, type SendResult } from "@/lib/email";
 import { orderRefMetafields, type OrderRefInShopify } from "@/lib/mhd-order-ref";
 
 // Facturas de MHD para el cliente (docs/PEDIDOS_MHD_FASE_1.md › Facturas en Shopify y correo de factura):
-// - El metacampo de pedido mhd.facturas_enlaces (lista de URL) lo leen el equipo en la ficha del pedido, Elvi y el
-//   helpdesk. La «Confirmación de envío» de Shopify ya no lleva facturas (David, 2026-12-02).
+// - El metacampo de pedido mhd.facturas («MHD · Facturas», lista de enlaces: «Factura T13/4» → PDF) lo leen el equipo
+//   en la ficha del pedido, Elvi y el helpdesk. Hasta que se borre se escribe también mhd.facturas_enlaces (lista de
+//   URL, el de antes del 2026-12-04). La «Confirmación de envío» de Shopify ya no lleva facturas (David, 2026-12-02).
 // - El correo de factura sale en cuanto aparece en MHD una factura que el cliente no ha recibido, sea cual sea el
 //   estado del pedido (David, 2026-12-04), salvo si está cancelado en Shopify; solo con las nuevas. mhd_order_exports.facturas_cliente guarda las ya recibidas.
 
@@ -26,19 +27,24 @@ export function toShopifyInvoices(invoices: { url_factura: string; nombre_factur
 }
 export const sameInvoices = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-// Número de MHD en el pedido (src/lib/mhd-order-ref.ts): mhd.pedido y mhd.pedido_url
+// Número de MHD en el pedido (src/lib/mhd-order-ref.ts): mhd.pedido_enlace, mhd.pedido y mhd.pedido_url
 export async function writeOrderRefToShopify(shopifyOrderId: string, ref: OrderRefInShopify) {
   const data = await shopify<{ metafieldsSet: { userErrors: { message: string }[] } }>(`mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`,
     { m: orderRefMetafields(shopifyOrderId, ref) });
   if (data.metafieldsSet.userErrors.length) throw new Error(`Shopify no guardó el número de MHD: ${data.metafieldsSet.userErrors.map((item) => item.message).join("; ")}`);
 }
 
-// Enlaces de las facturas en el pedido: mhd.facturas_enlaces, lista de URL (hasta 128), fijada en la ficha para abrirlas
-// con un clic; de ahí las toman Elvi, el helpdesk y la futura app de la cuenta del cliente. El número (T13/3) sale del
-// enlace (invoiceNumber). Sustituye al JSON mhd.facturas de antes del 2026-12-02 (David).
+// Facturas en el pedido: mhd.facturas, lista de enlaces (hasta 128) fijada en la ficha, con el número a la vista
+// («Factura T13/3», de invoiceNumber) y el PDF al pulsar (David, 2026-12-04); de ahí las toman Elvi, el helpdesk y la
+// futura app de la cuenta del cliente. Hasta que se borre va también mhd.facturas_enlaces (solo las URL, 2-12 a 4-12).
+export const invoiceLinkText = (invoice: ShopifyInvoice) => { const number = invoiceNumber(invoice); return number ? `Factura ${number}` : "Factura"; };
 export async function writeInvoicesToShopify(shopifyOrderId: string, invoices: ShopifyInvoice[]) {
+  const list = invoices.slice(0, 128);
   const data = await shopify<{ metafieldsSet: { userErrors: { message: string }[] } }>(`mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`,
-    { m: [{ ownerId: shopifyOrderId, namespace: "mhd", key: "facturas_enlaces", type: "list.url", value: JSON.stringify(invoices.map((invoice) => invoice.url).slice(0, 128)) }] });
+    { m: [
+      { ownerId: shopifyOrderId, namespace: "mhd", key: "facturas", type: "list.link", value: JSON.stringify(list.map((invoice) => ({ text: invoiceLinkText(invoice), url: invoice.url }))) },
+      { ownerId: shopifyOrderId, namespace: "mhd", key: "facturas_enlaces", type: "list.url", value: JSON.stringify(list.map((invoice) => invoice.url)) },
+    ] });
   if (data.metafieldsSet.userErrors.length) throw new Error(`Shopify no guardó las facturas: ${data.metafieldsSet.userErrors.map((item) => item.message).join("; ")}`);
 }
 
