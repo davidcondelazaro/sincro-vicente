@@ -21,12 +21,11 @@ test("número de MHD: solo se reescribe si cambia", () => {
   assert.equal(sameOrderRef({ id: 64220, numero: null }, ref), false);
 });
 
-test("número de MHD: metacampos del pedido", () => {
+test("número de MHD: metacampo del pedido (tipo enlace)", () => {
   const order = "gid://shopify/Order/1";
   assert.deepEqual(orderRefMetafields(order, { id: 64220, numero: "W261201064220" }), [
-    { ownerId: order, namespace: "mhd", key: "pedido", type: "single_line_text_field", value: "W261201064220" },
-    { ownerId: order, namespace: "mhd", key: "pedido_url", type: "url", value: "https://www.mihogardigital.es/panel/#/pedidos/64220" },
+    { ownerId: order, namespace: "mhd", key: "pedido_enlace", type: "link", value: JSON.stringify({ text: "W261201064220", url: "https://www.mihogardigital.es/panel/#/pedidos/64220" }) },
   ]);
-  // Sin número W, solo el enlace: no se borra el que hubiera
-  assert.deepEqual(orderRefMetafields(order, { id: 64220, numero: null }).map((item) => item.key), ["pedido_url"]);
+  // Sin número W, el texto es el id interno
+  assert.equal(JSON.parse(orderRefMetafields(order, { id: 64220, numero: null })[0].value).text, "MHD 64220");
 });

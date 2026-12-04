@@ -259,7 +259,7 @@ export async function refreshMhdStatuses(db: SupabaseClient) {
         seguimiento: trackingFrom(body.data), facturas: invoices,
         // Última lista escrita en el metacampo mhd.facturas del pedido de Shopify
         facturas_en_shopify: invoicesInShopify,
-        // Último número de MHD escrito en mhd.pedido_enlace, mhd.pedido y mhd.pedido_url del pedido de Shopify: { id, numero }
+        // Último número de MHD escrito en mhd.pedido_enlace del pedido de Shopify: { id, numero }
         pedido_en_shopify: refInShopify,
         // Cancelación en Shopify de un pedido cancelado en MHD: { at, ok, job, error }. Se intenta una sola vez.
         cancelacion_shopify: cancellation,
