@@ -274,9 +274,8 @@ cliente queda para una extensión de app.
   solo enseñaba la dirección larga. Se pasó a `mhd.facturas`, tipo lista de
   enlaces (`[{ "text": "Factura T13/3", "url" }]`); Shopify no deja cambiar el tipo
   de un campo, así que es un campo nuevo. Se rellenaron los 39 pedidos exportados
-  desde la base (sin leer Shopify) y Elvi lo lee desde ese día. Mientras el
-  helpdesk no lo lea, sincro escribe también el antiguo, renombrado «MHD ·
-  Facturas (antiguo)»; después se borra.
+  desde la base (sin leer Shopify). Elvi, el helpdesk y sincro pasaron a usarlo
+  ese mismo día, y `mhd.facturas_enlaces` se borró con sus valores.
 
 - Solo se escribe si la lista cambia respecto a la última escrita, que se guarda
   en `mhd_status_payload.facturas_en_shopify`. No se lee el metacampo en
@@ -294,23 +293,24 @@ enviado».
 Shopify y al helpdesk»).** Código en `src/lib/mhd-order-ref.ts`. Cada lectura de
 estados (`refreshMhdStatuses`) escribe en el pedido de Shopify:
 
-- `mhd.pedido_enlace` («MHD · Pedido», tipo enlace, desde el 4-12-2026): se ve
-  el número que conoce la gente, `id_transaccion` (W261201064220), y abre la ficha
-  en el panel de MHD con el id interno,
+- `mhd.pedido_enlace` («MHD · Pedido», tipo enlace, **filtrable**, desde el
+  4-12-2026): se ve el número que conoce la gente, `id_transaccion`
+  (W261201064220), y abre la ficha en el panel de MHD con el id interno,
   `https://www.mihogardigital.es/panel/#/pedidos/64220` (pide usuario de MHD).
-- `mhd.pedido` («MHD · Pedido (búsqueda)», texto, **filtrable**): el mismo número,
-  para buscar pedidos por él en el admin de Shopify y desde el helpdesk
-  (`metafields.mhd.pedido:…`). Se queda porque el tipo enlace no sirve para buscar.
-- `mhd.pedido_url` («MHD · Ver pedido», URL): el enlace solo, del 1 al 4-12-2026.
-  Se sigue escribiendo hasta que el helpdesk lea `mhd.pedido_enlace`; después se
-  borra.
+  Se busca por él en el admin de Shopify y desde el helpdesk con
+  `metafields.mhd.pedido_enlace:"W261201064220"` (busca por el texto; distingue
+  mayúsculas).
+- Del 1 al 4-12-2026 eran dos campos, `mhd.pedido` (texto, filtrable) y
+  `mhd.pedido_url` (URL). Al ver que el tipo enlace también se puede filtrar,
+  se borraron los dos con sus valores el 4-12, después de publicar el helpdesk
+  (commit 320c50b) y sincro con los campos nuevos.
 
 Como las facturas: solo si cambia respecto a lo último escrito
 (`mhd_status_payload.pedido_en_shopify`, `{ id, numero }`), sin leer Shopify.
 Al reexportar un pedido se borra ese registro y se escriben los números nuevos.
 Los pedidos ya exportados se rellenan solos en las primeras pasadas: como mucho
-40 escrituras por pasada para no alargar la tarea. Sin número W solo va el
-enlace. Las definiciones (fijadas en la ficha del pedido) las crea
+40 escrituras por pasada para no alargar la tarea. Sin número W, el texto del
+enlace es «MHD 64220». Las definiciones (fijadas en la ficha del pedido) las crea
 `node --env-file=.env.local scripts/crear-metacampos-pedido-mhd.mjs --aplicar`
 (sin `--aplicar` solo dice qué haría). Lo lee el helpdesk de Aligeria.
 

@@ -2,7 +2,7 @@
 // ficha del pedido detrás de las que ya hay. Desde el 2026-12-04 (David) son de tipo enlace (texto + dirección):
 // «MHD · Pedido» (mhd.pedido_enlace: W261114062671 → panel de MHD) y «MHD · Facturas» (mhd.facturas: «Factura T13/4» →
 // PDF). mhd.pedido_enlace es filtrable: se busca por el número W (metafields.mhd.pedido_enlace:"W…", helpdesk y admin).
-// Los antiguos (mhd.pedido, mhd.pedido_url, mhd.facturas_enlaces) se borran cuando nadie los lea.
+// Los de antes (mhd.pedido, mhd.pedido_url, mhd.facturas_enlaces) se borraron con sus valores el 2026-12-04.
 // Sin --aplicar solo dice qué haría. Repetible: crea lo que falta y corrige el nombre si es otro; nada más.
 //   node --env-file=.env.local scripts/crear-metacampos-pedido-mhd.mjs [--aplicar]
 
@@ -18,11 +18,6 @@ async function shopify(query, variables = {}) {
 }
 
 const DEFINITIONS = [
-  // Sustituida por mhd.pedido_enlace, que también se puede buscar (comprobado el 2026-12-04); se borra.
-  { namespace: "mhd", key: "pedido", name: "MHD · Pedido (búsqueda)", type: "single_line_text_field", description: "Número del pedido en MHD (W…), para buscar y filtrar. Lo escribe sincro-vicente al leer los estados de MHD.", capabilities: { adminFilterable: { enabled: true } } },
-  // Sustituidas el 2026-12-04 por las de tipo enlace; se borran cuando nadie las lea.
-  { namespace: "mhd", key: "pedido_url", name: "MHD · Ver pedido", type: "url", description: "Ficha del pedido en el panel de MHD. Lo escribe sincro-vicente al leer los estados de MHD." },
-  { namespace: "mhd", key: "facturas_enlaces", name: "MHD · Facturas (antiguo)", type: "list.url", description: "Un enlace por factura de MHD del pedido. Sustituido por mhd.facturas." },
   // Tipo enlace (David, 2026-12-04): se ve el número y se abre con un clic.
   { namespace: "mhd", key: "pedido_enlace", name: "MHD · Pedido", type: "link", description: "Número del pedido en MHD (W…), enlazado a su ficha en el panel de MHD (pide usuario de MHD). Lo escribe sincro-vicente.", capabilities: { adminFilterable: { enabled: true } } },
   { namespace: "mhd", key: "facturas", name: "MHD · Facturas", type: "list.link", description: "Una entrada por factura de MHD del pedido: «Factura T13/4», enlazada al PDF. Lo escribe sincro-vicente." },
