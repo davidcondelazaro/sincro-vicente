@@ -2,10 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { decidirEnvio, enHorarioLaboral, enviadoEnMhd, horaEnMadrid, listoParaExportarAuto } from "../src/lib/mhd-order-auto-rules.ts";
 
-test("envío automático: solo con estado enviado y un único seguimiento", () => {
+test("envío automático: con estado enviado o con seguimiento, y un único seguimiento", () => {
   const uno = [{ carrier_name: "TDN", tracking_number: "30500000099", carrier_url: "https://tdn.example/30500000099" }];
   assert.deepEqual(decidirEnvio(10, "Enviado", uno), { accion: "marcar", company: "TDN", number: "30500000099", url: "https://tdn.example/30500000099" });
-  assert.equal(decidirEnvio(9, "Procesado", uno).accion, "esperar");
+  // Con seguimiento basta aunque MHD siga en «Procesado» (9-12-2026); sin seguimiento se espera, sin aviso
+  assert.deepEqual(decidirEnvio(9, "Procesado", uno), { accion: "marcar", company: "TDN", number: "30500000099", url: "https://tdn.example/30500000099" });
+  assert.equal(decidirEnvio(9, "Procesado", []).accion, "esperar");
+  assert.equal(decidirEnvio(9, "Procesado", [{ tracking_number: " " }]).accion, "esperar");
+  assert.match(decidirEnvio(9, "Procesado", [...uno, { tracking_number: "2" }]).motivo, /aún en «Procesado»/);
+  assert.equal(decidirEnvio(null, "Cancelado", uno).accion, "esperar");
   assert.equal(decidirEnvio(13, "Cancelado", uno).accion, "esperar");
   assert.equal(decidirEnvio(12, "Finalizado", uno).accion, "marcar");
   assert.equal(decidirEnvio(10, "Enviado", []).accion, "revisar");

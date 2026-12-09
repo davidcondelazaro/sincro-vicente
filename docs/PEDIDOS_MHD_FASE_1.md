@@ -662,6 +662,16 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   de ese estado en su historial; sin «Enviado», la del último cambio); **en recogidas
   en tienda, sin espera**. A los **10 días** sin entregar se deja de mirar y se avisa. Un
   pedido resuelto no se vuelve a mirar.
+  _Aviso al dejar de mirar (7-12-2026, EV99360 y EV99361):_ decía «Lleva más de 10 días
+  enviado por MHD y no consta entregado» aunque MHD seguía en «Procesado» y ON TIME ya
+  daba EV99360 por entregado (el envío no estaba preparado en Shopify y no había dónde
+  marcar la entrega), y aunque en EV99361 la página de SEUR no se podía leer. Ahora
+  (`avisoCaducado`) lleva el número W de MHD y dice: si el transportista lo da por
+  entregado (y que hay que preparar y marcar entregado en Shopify); si no, el estado de
+  MHD («en «Procesado» desde…, no lo ha pasado a «Enviado»» o «lo dio por «Enviado» el…»),
+  si en Shopify no está preparado (solo a domicilio), y el último estado del transportista
+  o que no sabemos leer su página, con el número y el enlace. Los demás avisos de
+  entrega llevan también el número W.
   _Motivo (3-12-2026, EV99375):_ recogida en Electrónica Vicente; MHD seguía en
   «Procesado» desde el 1-12 aunque ya daba el seguimiento de ON TIME, y ON TIME la
   entregó en la tienda de Burgos el 3-12 a las 13:11 («Entregada movil»). El proceso no
@@ -760,6 +770,21 @@ procesos se preparan apagados, cada uno con su interruptor.
   exporta los que estén listos, con la misma lógica que el botón.
 - **Proceso 2, cada 10 min:** actualiza los estados de MHD y marca el envío y el
   seguimiento en Shopify, que avisa al cliente. La factura queda por decidir.
+  _Con el seguimiento basta (9-12-2026, David):_ desde el 26-11 MHD dejaba los pedidos
+  en «Procesado» aunque ya daba el seguimiento, e incluso entregados (último «Enviado»
+  el 26-11). Ni se marcaba el envío en Shopify (esperaba «Enviado») ni se podía marcar
+  la entrega (no había envío donde ponerla). Ahora se marca el envío con un único
+  seguimiento aunque MHD siga en «Procesado»; sin seguimiento y sin «Enviado», se
+  espera sin aviso; los cancelados, nunca (`decidirEnvio`). MHD dice estar arreglando
+  el «Enviado»; cuando llegue, el pedido ya estará preparado y no cambia nada.
+  _Arreglo a mano del 9-12-2026:_ 15 pedidos en «Procesado» con seguimiento y sin
+  preparar. Los 8 entregados según el transportista (EV99356, EV99360, EV99361,
+  EV99364, EV99365, EV99368, EV99371, EV99374) se prepararon sin aviso y se marcaron
+  entregados con su fecha (no salió ningún correo, tampoco el de «entregado»); los 7
+  en camino (EV99369, EV99370, EV99372, EV99373, EV99376, EV99377, EV99378), avisando
+  al cliente. EV99361 (SEUR) se miró a mano en seur.com: entregado el 30-11 a las 14:05.
+  EV99369 lleva 10 aparatos con un solo seguimiento y ON TIME dice «Entrega parcial»:
+  se preparó entero (regla de envíos parciales) y queda por aclarar con MHD.
 - **Avisos en tiempo real:** Shopify o MHD sin responder, fallo al exportar con la
   respuesta de MHD (uno por pedido), pedido bloqueado y fallo al marcar un envío.
 
@@ -771,8 +796,11 @@ productos y seguimiento de cada envío, y [API_MHD.md](API_MHD.md) recoge lo con
 **Servicios en el envío:** cada producto que MHD dé por enviado arrastra sus servicios
 asociados, que también se marcan como enviados. El envío completo ya cierra las líneas
 sin envío; con envíos por artículo habrá que incluirlas por `lineItemGroup`. Sin probar
-con un pedido real: si Shopify acepta mezclar líneas con y sin envío en una operación,
-y que el cliente no reciba dos correos si los servicios están en otra ubicación.
+con un pedido real: si Shopify acepta mezclar líneas con y sin envío en una operación.
+_Un solo correo (9-12-2026):_ EV99350 (24-11) recibió dos correos de envío, uno por la
+retirada del aparato usado (ubicación «Electrónica Vicente») y otro por el televisor
+(«Almacén MHD»). Ahora solo avisa la parte que lleva el aparato (`SHIPPING`); los
+servicios se preparan sin aviso (`fulfillShopifyOrder`).
 Falta confirmar si las garantías siguen la misma regla.
 
 ### Fallos en la vuelta de sincronización (31-10-2026, sin implementar)

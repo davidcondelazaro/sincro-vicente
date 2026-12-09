@@ -14,11 +14,15 @@ export function enviadoEnMhd(idEstado: number | null | undefined, estado: string
 }
 
 // Regla provisional (31-10-2026): un seguimiento, envío completo; dos o más, nada y aviso, hasta ver un caso real.
+// Con seguimiento basta, aunque MHD no lo pase a «Enviado» (9-12-2026: desde el 26-11 los deja en «Procesado» con el
+// seguimiento ya dado, e incluso entregados). Sin «Enviado» y sin seguimiento, se espera; nunca los cancelados.
 export function decidirEnvio(idEstado: number | null | undefined, estado: string | null | undefined, seguimiento: Seguimiento[]): DecisionEnvio {
-  if (!enviadoEnMhd(idEstado, estado)) return { accion: "esperar" };
   const numeros = seguimiento.filter((item) => item.tracking_number?.trim());
+  if (/cancel/i.test(estado ?? "")) return { accion: "esperar" };
+  const enviado = enviadoEnMhd(idEstado, estado);
+  if (!enviado && !numeros.length) return { accion: "esperar" };
   if (!numeros.length) return { accion: "revisar", motivo: `MHD lo da por «${estado ?? "enviado"}» sin número de seguimiento.` };
-  if (numeros.length > 1) return { accion: "revisar", motivo: `MHD da ${numeros.length} seguimientos (${numeros.map((item) => item.tracking_number!.trim()).join(", ")}): puede ser un envío en partes.` };
+  if (numeros.length > 1) return { accion: "revisar", motivo: `MHD${enviado ? "" : ` (aún en «${estado ?? "sin estado"}»)`} da ${numeros.length} seguimientos (${numeros.map((item) => item.tracking_number!.trim()).join(", ")}): puede ser un envío en partes.` };
   const [unico] = numeros;
   const url = unico.carrier_url?.trim() && /^https?:\/\//i.test(unico.carrier_url.trim()) ? unico.carrier_url.trim() : null;
   return { accion: "marcar", company: unico.carrier_name?.trim() || null, number: unico.tracking_number!.trim(), url };

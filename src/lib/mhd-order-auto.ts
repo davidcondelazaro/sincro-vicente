@@ -106,9 +106,10 @@ export async function tareaPedidos(db: SupabaseClient, now = new Date()) {
   return { traidos: fetched, pendientes: pending.length, exportados: exported, avisados: late.length, errors };
 }
 
-type ShippedRow = { id: string; mhd_order_id: number; mhd_status: string | null; mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: Seguimiento[] } | null; order: { id: string; shopify_order_name: string; fulfillment_status: string | null; cancelled_at: string | null; source_payload: PedidoConEntrega | null } | null };
+type ShippedRow = { id: string; mhd_order_id: number; mhd_status: string | null; mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: Seguimiento[]; pedido_en_shopify?: { numero?: string | null } | null } | null; order: { id: string; shopify_order_name: string; fulfillment_status: string | null; cancelled_at: string | null; source_payload: PedidoConEntrega | null } | null };
 
-// Marca en Shopify, con aviso al cliente, los pedidos que MHD da por enviados. Cada pedido se intenta una vez: un fallo
+// Marca en Shopify, con aviso al cliente, los pedidos que MHD da por enviados o de los que ya da el seguimiento aunque
+// siga en «Procesado» (9-12-2026). Cada pedido se intenta una vez: un fallo
 // o un caso a revisar queda en el registro y avisa, y no se repite (se resuelve a mano con «Marcar enviado en Shopify»).
 async function autoFulfill(db: SupabaseClient) {
   const { data, error } = await db.from("mhd_order_exports")
@@ -131,7 +132,7 @@ async function autoFulfill(db: SupabaseClient) {
     if (decision.accion === "revisar") {
       result.revisar.push(name);
       await logOrderEvent(db, "envio_revisar", { pedido: name, mhd: row.mhd_order_id, motivo: decision.motivo }, name);
-      await orderAlert(db, { key: `pedidos:envio-revisar:${name}`, quietMinutes: 30 * DAY, subject: `Pedido ${name}: envío sin marcar en Shopify`, lines: [`MHD da el pedido ${name} (#${row.mhd_order_id}) por enviado, pero no se marca solo:`, decision.motivo, "Márcalo a mano con «Marcar enviado en Shopify»."] });
+      await orderAlert(db, { key: `pedidos:envio-revisar:${name}`, quietMinutes: 30 * DAY, subject: `Pedido ${name}: envío sin marcar en Shopify`, lines: [`El envío del pedido ${name} (MHD ${row.mhd_status_payload?.pedido_en_shopify?.numero ?? `#${row.mhd_order_id}`}) no se marca solo en Shopify:`, decision.motivo, "Márcalo a mano con «Marcar enviado en Shopify»."] });
       continue;
     }
     const fulfilled = await fulfillShopifyOrder(db, order.id, { company: decision.company, entries: [{ number: decision.number, url: decision.url }] }, true);
@@ -145,7 +146,7 @@ async function autoFulfill(db: SupabaseClient) {
     } else {
       result.fallidos.push(name);
       await logOrderEvent(db, "envio_fallido", { pedido: name, mhd: row.mhd_order_id, error: fulfilled.error }, name);
-      await orderAlert(db, { key: `pedidos:envio-fallido:${name}`, quietMinutes: 30 * DAY, subject: `Pedido ${name}: no se pudo marcar el envío en Shopify`, lines: [`MHD da el pedido ${name} (#${row.mhd_order_id}) por enviado con el seguimiento ${decision.number}, pero Shopify ha dado error:`, fulfilled.error, "Márcalo a mano con «Marcar enviado en Shopify»."] });
+      await orderAlert(db, { key: `pedidos:envio-fallido:${name}`, quietMinutes: 30 * DAY, subject: `Pedido ${name}: no se pudo marcar el envío en Shopify`, lines: [`MHD da el seguimiento ${decision.number} del pedido ${name} (MHD ${row.mhd_status_payload?.pedido_en_shopify?.numero ?? `#${row.mhd_order_id}`}), pero Shopify ha dado error al marcar el envío:`, fulfilled.error, "Márcalo a mano con «Marcar enviado en Shopify»."] });
     }
   }
   return result;

@@ -57,10 +57,13 @@ export async function fulfillShopifyOrder(db: SupabaseClient, orderId: string, t
 
     const trackingInfo = { company: company ?? undefined, numbers: entries.map((entry) => entry.number), ...(withUrl ? { urls: entries.map((entry) => entry.url) } : {}) };
     const fulfillments: unknown[] = [];
+    // Un solo correo de envío al cliente (9-12-2026, EV99350 recibió dos): con la parte que lleva el aparato. Los
+    // servicios sin envío (subida a puerta, retirada del aparato usado) van en otra ubicación y se preparan sin aviso.
+    const conAviso = [...byLocation.keys()].find((key) => byLocation.get(key)!.some((item) => item.deliveryMethod?.methodType === "SHIPPING")) ?? [...byLocation.keys()][0];
     for (const [location, items] of byLocation) {
       const result = await shopify<{ fulfillmentCreate: { fulfillment: { id: string; status: string } | null; userErrors: { field: string[] | null; message: string }[] } }>(
         `mutation Enviar($fulfillment: FulfillmentInput!) { fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id status trackingInfo { company number url } } userErrors { field message } } }`,
-        { fulfillment: { lineItemsByFulfillmentOrder: items.map((item) => ({ fulfillmentOrderId: item.id })), notifyCustomer, trackingInfo } },
+        { fulfillment: { lineItemsByFulfillmentOrder: items.map((item) => ({ fulfillmentOrderId: item.id })), notifyCustomer: notifyCustomer && location === conAviso, trackingInfo } },
       );
       if (result.fulfillmentCreate.userErrors.length) throw new Error(`${location}: ${result.fulfillmentCreate.userErrors.map((error) => error.message).join(" ")}`);
       fulfillments.push({ location, ...result.fulfillmentCreate.fulfillment });
