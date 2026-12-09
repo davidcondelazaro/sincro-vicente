@@ -60,7 +60,7 @@ select cron.schedule('sincro-vicente-ordenacion-noche', '0 2,3 * * *', $$
       'x-mhd-import-token', (select decrypted_secret from vault.decrypted_secrets where name = 'mhd_catalog_import_token')),
     body := '{}'::jsonb, timeout_milliseconds := 300000);
 $$);
-update cron.job set active = false where jobname = 'sincro-vicente-ordenacion-noche';
+select cron.alter_job((select jobid from cron.job where jobname = 'sincro-vicente-ordenacion-noche'), active := false);
 
 -- Para la pantalla: si la pasada de la noche está encendida.
 create or replace function public.collection_order_night_active()
