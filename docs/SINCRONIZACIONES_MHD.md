@@ -311,3 +311,25 @@ Quién los escribe:
   subió a 2.000 para dejar pasar 715 cambios reales.
 - **Relleno inicial** (13-11-2026): `scripts/rellenar-proveedor-shopify.mjs`, puntual.
   Lee el listado entero de MHD y todos los productos de Shopify por SKU.
+
+## Excel diario del catálogo por correo (David, 2026-12-09)
+
+Cada día a las **8:00 de Madrid** sale un correo con el Excel de los artículos que envía MHD, para Rubén
+(`rubennebreda@mihogardigital.es`). Destinatarios en `store_settings` › `catalogo_mhd_excel_emails`
+(`{"para": [...], "copia": [...]}`): se cambian ahí, sin desplegar.
+
+- **Qué lleva:** los artículos de la última lectura completa del listado (la de las 7:32), sin garantías ni
+  servicios de Garantía3 (`S95`, `S93`) y sin agotados (los que MHD ya no manda). Columnas: SKU, EAN, título,
+  línea, familia, subfamilia, marca, proveedor (código y nombre), PVP con IVA, triple neto sin IVA (con todos sus
+  decimales), stock y portes de particulares por zona (Península, Baleares, Portugal baremos 1 y 2). Cabecera con
+  filtros, SKU y EAN fijos al desplazarse.
+- **Piezas:** `src/lib/mhd-catalog-excel.ts` (consulta, Excel y correo), `src/app/api/catalogo-mhd-excel`
+  (la ruta) y la migración `20261209120000_excel_catalogo_mhd.sql` (función `mhd_catalogo_excel`, destinatarios
+  y tarea de pg_cron). El Excel lo monta `src/lib/xlsx.ts`, sin dependencias.
+- **Hora:** pg_cron va en UTC: llama a las 6:00 y a las 7:00 UTC con `?programada=1` y la ruta solo actúa en la que
+  cae a las 8 de Madrid (como los pagos de Shopify).
+- **Freno:** si la última lectura tiene más de 90 min o menos de 25.000 productos (`latestRead`), no se manda nada
+  a Rubén y se avisa a David. Si falla el envío, también.
+- **Prueba:** `POST /api/catalogo-mhd-excel?prueba=1&para=correo` con la cabecera `x-mhd-import-token`: solo a ese
+  correo, con «[Prueba]» en el asunto.
+- Cada envío queda en `mhd_sync_events` (sync `catalogo-excel`).
