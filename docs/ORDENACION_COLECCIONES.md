@@ -12,7 +12,8 @@ De arriba abajo, en cada colección:
 3. **Proveedor Jofer**: `custom.proveedor_codigo` = 5. Solo el 5: «JOFER ENTREGAS DIRECTAS» (107) no cuenta.
 4. **Todo lo demás.**
 5. **Agotados que no se pueden comprar**: ninguna variante con stock, con control de stock y sin venta sin existencias
-   (`DENY`). Un agotado que se puede pedir sin stock se queda en su grupo. Los borradores también van aquí.
+   (`DENY`). Un agotado que se puede pedir sin stock se queda en su grupo. Los borradores y los archivados (siguen dentro
+   de las colecciones automáticas aunque no se vean en la tienda) también van aquí.
 
 Un agotado en oferta va al final igualmente: no se puede comprar. Dentro de cada grupo se mantiene el orden que ya
 tienen entre sí: la novedad no cuenta. El grupo se calcula en cada pasada; no se guarda en ningún metacampo.
@@ -51,8 +52,8 @@ agotados, hasta la siguiente pasada.
 
 ## Fases de una pasada
 
-1. **Productos**: lee todos los productos no archivados (etiquetas, proveedor, stock) y guarda su grupo
-   (`collection_order_groups`). Unos 33.000, de 250 en 250.
+1. **Productos**: lee todos los productos, también los archivados (etiquetas, proveedor, stock), y guarda su grupo
+   (`collection_order_groups`). Unos 33.000, de 250 en 250: algo más de 1 minuto.
 2. **Colecciones**: lista las colecciones, de pequeñas a grandes.
 3. **Ordenar**: colección a colección.
 

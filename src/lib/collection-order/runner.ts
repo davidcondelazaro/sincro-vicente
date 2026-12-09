@@ -57,13 +57,14 @@ export async function startRun(db: SupabaseClient, input: { origin: "programada"
   return { ok: true as const, id: data.id as string };
 }
 
-// Fase 1: productos y su grupo, de 250 en 250.
+// Fase 1: productos y su grupo, de 250 en 250. También los archivados: siguen dentro de las colecciones automáticas
+// (no se ven en la tienda) y van al final, con los que no se pueden comprar.
 async function readProducts(deps: Deps, run: Run, deadline: number) {
   type Node = { id: string; status: string; tags: string[]; sup: { value: string } | null; variants: { nodes: { inventoryPolicy: string; inventoryQuantity: number | null; inventoryItem: { tracked: boolean } | null }[] } };
   let cursor = run.products_cursor;
   while (Date.now() < deadline) {
     const data = await gql<{ products: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Node[] } }>(deps.shopify,
-      `query($after: String) { products(first: 250, after: $after, query: "-status:archived") { pageInfo { hasNextPage endCursor } nodes { id status tags sup: metafield(namespace: "custom", key: "proveedor_codigo") { value } variants(first: 10) { nodes { inventoryPolicy inventoryQuantity inventoryItem { tracked } } } } } }`, { after: cursor });
+      `query($after: String) { products(first: 250, after: $after) { pageInfo { hasNextPage endCursor } nodes { id status tags sup: metafield(namespace: "custom", key: "proveedor_codigo") { value } variants(first: 10) { nodes { inventoryPolicy inventoryQuantity inventoryItem { tracked } } } } } }`, { after: cursor });
     const rows = data.products.nodes.map((node) => {
       const facts: ProductFacts = { status: node.status, tags: node.tags, supplierCode: node.sup ? Number(node.sup.value) : null, variants: node.variants.nodes.map((variant) => ({ inventoryPolicy: variant.inventoryPolicy, inventoryQuantity: variant.inventoryQuantity, tracked: variant.inventoryItem?.tracked ?? true })) };
       return { product_id: node.id, grupo: productGroup(facts), read_at: new Date().toISOString() };
