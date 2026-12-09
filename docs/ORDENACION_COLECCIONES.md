@@ -44,7 +44,8 @@ agotados, hasta la siguiente pasada.
 ## Cuándo
 
 - **Cada noche a las 4:00 de Madrid** (`sincro-vicente-ordenacion-noche`, llamadas a las 2:00 y 3:00 UTC; solo actúa
-  la de las 4). Se creó **apagada**: se enciende tras dar David el visto bueno a la primera pasada completa.
+  la de las 4). Encendida el 2026-12-09 tras la primera pasada completa (lanzada a mano a las 0:03 del 10-12 de
+  Madrid: 1.037 colecciones, 738 reordenadas, 94 saltadas, 55.235 productos movidos, sin errores, 29 minutos).
 - **A mano** desde la pantalla: todas las colecciones o solo unas (prueba, por handle).
 - El trabajador (`sincro-vicente-ordenacion-trabajar`) corre cada minuto y no hace nada si no hay pasada. Cada llamada
   trabaja hasta 4 minutos y deja apuntado por dónde va. Solo hay una pasada en marcha a la vez y una llamada a la vez
