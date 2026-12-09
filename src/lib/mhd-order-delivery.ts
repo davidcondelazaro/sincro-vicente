@@ -7,7 +7,7 @@ import { orderAlert, orderSettings } from "@/lib/mhd-order-auto";
 import { logOrderEvent } from "@/lib/mhd-order-events";
 import { puntoDeRecogida, type PedidoConEntrega } from "@/lib/mhd-order-lines";
 import { shopify } from "@/lib/mhd-order-fulfill";
-import { accionEnShopify, debeMirarEntrega, elegirLectura, pedidoAVigilar, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
+import { accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, pedidoAVigilar, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas, 20-11-2026). Cada hora de 8 a 21 (Madrid),
 // con el interruptor pedidos_entrega_auto_activo:
@@ -49,10 +49,10 @@ async function lecturaApi(codigo: string, numero: string, cp: string | null | un
 
 type Fila = {
   id: string; mhd_order_id: number; mhd_status: string | null; mhd_status_updated_at: string | null;
-  mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: (Seguimiento & { carrier_code?: string | null; zip_code?: string | null })[]; arr_estados?: { estado?: string | null; fecha?: number | string | null }[] } | null;
+  mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: (Seguimiento & { carrier_code?: string | null; zip_code?: string | null })[]; arr_estados?: { estado?: string | null; fecha?: number | string | null }[]; pedido_en_shopify?: { numero?: string | null } | null } | null;
   order: { id: string; shopify_order_id: string; shopify_order_name: string; cancelled_at: string | null; fulfillmentOrders: PedidoConEntrega["fulfillmentOrders"] } | null;
 };
-type Entrega = { id: string; export_id: string; page_hash: string | null; checks: number; ai_calls: number; resultado: string | null; estado: string | null };
+type Entrega = { id: string; export_id: string; page_hash: string | null; checks: number; ai_calls: number; resultado: string | null; estado: string | null; estado_texto: string | null; estado_fecha: string | null };
 
 // Transportista que no conocemos: la IA lee el texto de la página
 const esquema = { type: "object", additionalProperties: false, required: ["estado", "fecha", "seguro", "resumen"], properties: {
@@ -161,7 +161,7 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
     && (!opciones.pedido || fila.order.shopify_order_name === opciones.pedido)
     && vigilar(fila).mirar);
   if (!filas.length) return resultado;
-  const { data: guardadas } = await db.from("mhd_order_deliveries").select("id,export_id,page_hash,checks,ai_calls,resultado,estado").in("export_id", filas.map((fila) => fila.id));
+  const { data: guardadas } = await db.from("mhd_order_deliveries").select("id,export_id,page_hash,checks,ai_calls,resultado,estado,estado_texto,estado_fecha").in("export_id", filas.map((fila) => fila.id));
   const porExport = new Map(((guardadas ?? []) as Entrega[]).map((item) => [item.export_id, item]));
 
   for (const fila of filas) {
@@ -178,16 +178,35 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
       const { error: fallo } = await db.from("mhd_order_deliveries").upsert({ ...base, ...campos }, { onConflict: "export_id" });
       if (fallo) resultado.errores.push(`${nombre}: no se pudo guardar el seguimiento (${fallo.message})`);
     };
-    const revisar = async (motivo: string, extra: Record<string, unknown> = {}, cerrar = false) => {
+    const refMhd = fila.mhd_status_payload?.pedido_en_shopify?.numero?.trim() || `#${fila.mhd_order_id}`;
+    // lineas: el texto entero del aviso, si no vale el de siempre (aviso al dejar de mirar)
+    const revisar = async (motivo: string, extra: Record<string, unknown> = {}, cerrar = false, lineas?: string[]) => {
       resultado.revisar.push(nombre);
       resultado.detalle.push({ pedido: nombre, revisar: motivo });
       if (simulacion) return;
       await guardar({ ...extra, ...(cerrar ? { resultado: "revisar", resultado_at: ahora.toISOString() } : {}), error: motivo });
       await logOrderEvent(db, "entrega_revisar", { pedido: nombre, mhd: fila.mhd_order_id, motivo }, nombre);
-      await orderAlert(db, { key: `pedidos:entrega:${nombre}:${createHash("sha256").update(motivo).digest("hex").slice(0, 8)}`, quietMinutes: 30 * DAY, subject: `Pedido ${nombre}: revisar la entrega`, lines: [`El seguimiento del pedido ${nombre} (MHD #${fila.mhd_order_id}) no se puede marcar solo:`, motivo, "Míralo en la página del transportista y márcalo a mano en Shopify si hace falta."] });
+      await orderAlert(db, { key: `pedidos:entrega:${nombre}:${createHash("sha256").update(motivo).digest("hex").slice(0, 8)}`, quietMinutes: 30 * DAY, subject: `Pedido ${nombre}: revisar la entrega`, lines: lineas ?? [`El seguimiento del pedido ${nombre} (MHD ${refMhd}) no se puede marcar solo:`, motivo, "Míralo en la página del transportista y márcalo a mano en Shopify si hace falta."] });
     };
 
-    if (momento === "caducado") { await revisar(`Lleva más de ${DIAS_MAXIMO} días enviado por MHD y no consta entregado: se deja de mirar.`, {}, true); continue; }
+    if (momento === "caducado") {
+      // Si está preparado en Shopify (solo a domicilio; en recogidas no aplica). Si Shopify falla, el aviso va sin ese dato.
+      let preparado: boolean | null = null;
+      if (!puntoDeRecogida({ fulfillmentOrders: fila.order!.fulfillmentOrders })) {
+        try { preparado = (await pedidoEnShopify(fila.order!.shopify_order_id)).fulfillments.some((item) => item.status === "SUCCESS"); } catch { preparado = null; }
+      }
+      const [seg] = seguimientos;
+      const aviso = avisoCaducado({
+        pedido: nombre, refMhd, dias: DIAS_MAXIMO,
+        estadoMhd: fila.mhd_status_payload?.estado_cliente ?? fila.mhd_status,
+        enviadoEnMhd: enviadoEnMhd(fila.mhd_status_payload?.id_estado_cliente, fila.mhd_status_payload?.estado_cliente ?? fila.mhd_status),
+        desde: enviado, preparadoEnShopify: preparado,
+        transportista: seg?.carrier_name ?? seg?.carrier_code ?? null, numero: seg?.tracking_number?.trim() ?? null, enlace: seg?.carrier_url?.trim() ?? null,
+        lectura: previa ? { estado: previa.estado, texto: previa.estado_texto, fecha: previa.estado_fecha } : null,
+      });
+      await revisar(aviso.motivo, {}, true, aviso.lineas);
+      continue;
+    }
     if (seguimientos.length !== 1) { await revisar(seguimientos.length ? `MHD da ${seguimientos.length} seguimientos: puede ser un envío en partes.` : "MHD no da enlace de seguimiento.", {}, true); continue; }
     const [seg] = seguimientos;
     const codigo = (seg.carrier_code ?? "").toUpperCase();

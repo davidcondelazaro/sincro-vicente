@@ -218,3 +218,47 @@ export function accionEnShopify(pedido: PedidoEnShopify): Accion {
   return sinEntregar.length ? { tipo: "entregado", ids: sinEntregar.map((item) => item.id) } : { tipo: "ya_hecho", motivo: "ya figura como entregado en Shopify" };
 }
 
+
+// Aviso al dejar de mirar un pedido (a los 10 días). Dice lo que pasa de verdad (7-12-2026, EV99360 y EV99361): MHD puede
+// seguir en «Procesado» aunque dé el seguimiento, el pedido puede no estar preparado en Shopify y el transportista puede
+// decir «entregado» o no poderse leer. preparadoEnShopify: null si no se sabe o no aplica (recogidas).
+const fechaCorta = (iso: string | null) => {
+  if (!iso) return null;
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return null;
+  return new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", day: "numeric", month: "numeric" }).format(fecha).replace("/", "-");
+};
+
+export function avisoCaducado(input: {
+  pedido: string; refMhd: string; dias: number;
+  estadoMhd: string | null; enviadoEnMhd: boolean; desde: string | null;
+  preparadoEnShopify: boolean | null;
+  transportista: string | null; numero: string | null; enlace: string | null;
+  lectura: { estado: string | null; texto: string | null; fecha: string | null } | null;
+}): { motivo: string; lineas: string[] } {
+  const desde = fechaCorta(input.desde);
+  const estadoMhd = input.estadoMhd?.trim() || "sin estado";
+  const mhd = input.enviadoEnMhd
+    ? `MHD lo dio por «${estadoMhd}»${desde ? ` el ${desde}` : ""}`
+    : `MHD lo tiene en «${estadoMhd}»${desde ? ` desde el ${desde}` : ""} (no lo ha pasado a «Enviado»)`;
+  const transportista = input.transportista?.trim() || "el transportista";
+  const cabecera = `El pedido ${input.pedido} (MHD ${input.refMhd})`;
+
+  if (input.lectura?.estado === "entregado") {
+    const cuando = fechaCorta(input.lectura.fecha);
+    const sinPreparar = input.preparadoEnShopify === false;
+    const motivo = `${cabecera} está entregado según ${transportista}${cuando ? ` (${cuando})` : ""}, pero no se ha podido marcar en Shopify${sinPreparar ? " porque no está preparado" : ""}.`;
+    return { motivo, lineas: [motivo, `${mhd}.`, sinPreparar ? "Márcalo como preparado y entregado en Shopify." : "Márcalo como entregado en Shopify."] };
+  }
+
+  const motivo = `${cabecera} lleva ${input.dias} días sin poder comprobarse la entrega y se deja de mirar.`;
+  const lineas = [motivo, `${mhd}${input.preparadoEnShopify === false ? ", y en Shopify no está preparado" : ""}.`];
+  if (!input.numero) lineas.push("MHD no da número de seguimiento.");
+  else if (!input.lectura?.estado || input.lectura.estado === "desconocido") lineas.push(`No sabemos leer la página de ${transportista}: míralo en su web con el número ${input.numero}.`);
+  else {
+    const cuando = fechaCorta(input.lectura.fecha);
+    lineas.push(`Último estado según ${transportista}: «${input.lectura.texto?.trim() || input.lectura.estado}»${cuando ? ` (${cuando})` : ""}. Míralo en su página con el número ${input.numero}.`);
+  }
+  if (input.numero && input.enlace) lineas.push(`Enlace: ${input.enlace}`);
+  return { motivo, lineas };
+}

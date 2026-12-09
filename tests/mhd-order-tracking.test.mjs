@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accionEnShopify, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt, pedidoAVigilar } from "../src/lib/mhd-order-tracking.ts";
+import { accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt, pedidoAVigilar } from "../src/lib/mhd-order-tracking.ts";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas). Páginas inventadas con la forma de las reales.
 
@@ -134,4 +134,23 @@ test("qué pedidos se miran: también con seguimiento aunque MHD no diga «Envia
   assert.equal(pedidoAVigilar({ enviadoEnMhd: false, estadoMhd: "Cancelado", conSeguimiento: true, recogida: true }).mirar, false);
   const enviado = "2026-12-01T21:54:51Z"; // último cambio de MHD de EV99375
   assert.equal(debeMirarEntrega({ enviadoAt: enviado, ahora: new Date("2026-12-01T22:00:00Z"), horasEspera: 0, diasMaximo: 10 }), "mirar");
+});
+
+test("aviso al dejar de mirar: dice si MHD sigue en «Procesado», si falta preparar en Shopify y qué dice el transportista (EV99360, EV99361)", () => {
+  const base = { dias: 10, estadoMhd: "Procesado", enviadoEnMhd: false, preparadoEnShopify: false };
+  const entregado = avisoCaducado({ ...base, pedido: "EV99360", refMhd: "W261125063438", desde: "2026-11-26T07:11:51Z", transportista: "ON TIME Logistics", numero: "999958899784", enlace: "https://ontime/x", lectura: { estado: "entregado", texto: "Entregada", fecha: "2026-12-02T09:00:00Z" } });
+  assert.deepEqual(entregado.lineas, [
+    "El pedido EV99360 (MHD W261125063438) está entregado según ON TIME Logistics (2-12), pero no se ha podido marcar en Shopify porque no está preparado.",
+    "MHD lo tiene en «Procesado» desde el 26-11 (no lo ha pasado a «Enviado»).",
+    "Márcalo como preparado y entregado en Shopify.",
+  ]);
+  const sinLeer = avisoCaducado({ ...base, pedido: "EV99361", refMhd: "W261126063458", desde: "2026-11-27T10:29:49Z", transportista: "SEUR", numero: "EXPMY0100234278", enlace: "https://www.seur.com/x", lectura: { estado: "desconocido", texto: "vacía", fecha: null } });
+  assert.deepEqual(sinLeer.lineas, [
+    "El pedido EV99361 (MHD W261126063458) lleva 10 días sin poder comprobarse la entrega y se deja de mirar.",
+    "MHD lo tiene en «Procesado» desde el 27-11 (no lo ha pasado a «Enviado»), y en Shopify no está preparado.",
+    "No sabemos leer la página de SEUR: míralo en su web con el número EXPMY0100234278.",
+    "Enlace: https://www.seur.com/x",
+  ]);
+  const enCamino = avisoCaducado({ ...base, enviadoEnMhd: true, estadoMhd: "Enviado", preparadoEnShopify: true, pedido: "EV1", refMhd: "W1", desde: "2026-11-20T10:00:00Z", transportista: "TDN", numero: "0305", enlace: null, lectura: { estado: "en_transito", texto: "En tránsito - 037 CIUDAD", fecha: "2026-11-21T10:00:00Z" } });
+  assert.deepEqual(enCamino.lineas.slice(1), ["MHD lo dio por «Enviado» el 20-11.", "Último estado según TDN: «En tránsito - 037 CIUDAD» (21-11). Míralo en su página con el número 0305."]);
 });
