@@ -19,8 +19,10 @@ Un agotado en oferta va al final igualmente: no se puede comprar. Dentro de cada
 tienen entre sí: la novedad no cuenta. El grupo se calcula en cada pasada; no se guarda en ningún metacampo.
 
 `custom.prioridad` (el 20 que ponía el importador, «pendiente del criterio») dejó de escribirse el 2026-12-09
-(opción A con David: el grupo se calcula, no se guarda). El tema no lo usa. Los valores que quedan en Shopify y su
-definición están pendientes de borrar con el visto bueno de David.
+(opción A con David: el grupo se calcula, no se guarda). El tema no lo usa y ninguna colección lo tenía en sus reglas.
+**Borrado de Shopify el 2026-12-10** con el visto bueno de David (definición y valores, `metafieldDefinitionDelete`).
+Tenían valor 32.817 productos: 28.669 con 20 (el del importador) y 4.148 con prioridades heredadas de PrestaShop (40,
+35, 30, 70, 1, 5, 15…). Copia de todos en `outputs/prioridad-2026-12-10/prioridad-valores-antes-de-borrar.json`.
 
 No se ordenan: «Novedades» (orden por fecha), las colecciones internas (título con «(interna)», p. ej. «Bono de
 bienvenida: aparatos (interna)», 32.803 productos) y las vacías.
