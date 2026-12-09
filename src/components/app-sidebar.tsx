@@ -21,6 +21,7 @@ const navigation: { label: string | null; entries: NavEntry[] }[] = [
     { section: "productLocks", href: "/productos-bloqueados", label: "Productos bloqueados", icon: "lock" },
     { section: "redirects", href: "/tienda/redirecciones", label: "Redirecciones", icon: "export" },
     { section: "googleMerchant", href: "/google-merchant", label: "Google Merchant", icon: "tag" },
+    { section: "priorities", href: "/ordenacion-productos", label: "Ordenación de productos", icon: "sort" },
     // Los contratos se ven y se gestionan en el helpdesk (Contratos Garantía3, ficha y ticket); aquí queda lo técnico:
     // la conexión, los ajustes y la vuelta (helpdesk › docs/integracion-elvi.md § 3.8). La página sigue enseñando los contratos.
     { section: "warrantyContracts", href: "/tienda/contratos-garantia3", label: "Garantía3: conexión y ajustes", icon: "shield" },
@@ -48,7 +49,6 @@ const navigation: { label: string | null; entries: NavEntry[] }[] = [
     { section: "catalog", href: "/importacion-catalogo", label: "Importación catálogo", icon: "catalog" },
     { section: "prices", href: "/importacion-precios", label: "Importación de precios", icon: "price" },
     { section: "stock", href: "/importacion-stock", label: "Importación de stock", icon: "stock" },
-    { section: "priorities", href: "/ordenacion-productos", label: "Ordenación de productos", icon: "sort" },
     { section: "icecat", href: "/importacion-icecat", label: "Importación Icecat", icon: "icecat" },
   ] },
 ];
