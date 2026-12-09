@@ -424,7 +424,9 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // estaba: el SKU tiene que ser el código de MHD porque los pedidos se le mandan con él (mhd-order-lines.ts), y los
   // productos de antes llevaban la referencia del fabricante. Precio: el `pvp` del listado de productos de MHD, que es la
   // tarifa de nuestra web (David, 2026-10-29: el de /prices es otra tarifa, la de la web de MHD). Stock: el de la última
-  // lectura de /stocks; si no está, el del listado. Sin precio tachado (no es oferta: la oferta es la etiqueta).
+  // lectura de /stocks; si no está, el del listado. Precio tachado (David, 2026-12-09): se conserva el que tenga un producto
+  // activo o en borrador (lo ponemos a propósito en las ofertas); el alta va sin él y un archivado que vuelve lo pierde
+  // (los tachados de los archivados eran restos de PrestaShop).
   const [{ data: stockRow, error: stockError }, { data: listed, error: listedError }] = await Promise.all([
     deps.db.from("mhd_catalog_stock").select("stock").eq("codigo", product.codigo).maybeSingle(),
     deps.db.from("mhd_catalog_products").select("pvp,triple_neto,stock,titulo").eq("codigo", product.codigo).maybeSingle(),
@@ -440,7 +442,7 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   const stock = freshStock !== null ? Math.max(0, Math.trunc(Number(freshStock ?? 0))) : null;
   const inventory = shop.inventory.map((item, index) => ({ ...item, quantity: index === 0 && stock !== null ? stock : item.quantity }));
   const variant = { ...(current ? { id: current.id } : {}),
-    optionValues: [{ optionName: "Title", name: "Default Title" }], price, compareAtPrice: null, sku: shop.variant.sku, barcode: shop.variant.barcode ?? current?.barcode ?? null, inventoryPolicy: shop.variant.inventoryPolicy,
+    optionValues: [{ optionName: "Title", name: "Default Title" }], price, compareAtPrice: existing && existing.status !== "ARCHIVED" ? current?.compareAtPrice ?? null : null, sku: shop.variant.sku, barcode: shop.variant.barcode ?? current?.barcode ?? null, inventoryPolicy: shop.variant.inventoryPolicy,
     inventoryItem: { tracked: true, ...(cost !== null ? { cost: cost.toFixed(2) } : {}), ...(shop.variant.weightKg ? { measurement: { weight: { value: shop.variant.weightKg, unit: "KILOGRAMS" } } } : {}) },
     // Unidades «en existencia», no disponibles: Shopify resta lo comprometido en pedidos sin enviar (David, 2026-10-29).
     inventoryQuantities: inventory.map((item) => ({ locationId: locationId(item.location), name: "on_hand", quantity: item.quantity })) };

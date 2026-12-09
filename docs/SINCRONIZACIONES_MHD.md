@@ -87,6 +87,13 @@ David: «siempre hay que pensar en el importador para que todo lo nuevo vaya fin
 
 El `pvp` del listado (`/products`) es **la tarifa de nuestra web**, la buena: MHD ya lo había cambiado ahí. `/prices` trae otra tarifa (la de la web de MHD) y no coincide en ~17.500 productos (combi Bosch KGN39VIEB: 647 € en el listado, 796 € en `/prices` y en su web); MHD tiene que cambiarla también. Hasta entonces, el precio sale del listado (subida del importador y sincronización) y el stock, de `/stocks`. La subida masiva usó el del listado, así que sus precios están bien. El 28-10 se probó a poner el de `/prices` en 5 productos y se deshizo el 29-10.
 
+## Precio tachado y etiqueta «Oferta» (David, 2026-12-09)
+
+- **Ningún proceso escribe el precio tachado.** La sincronización de precio y stock manda solo precio y coste, en cualquier producto; el importador conserva el tachado de los productos activos o en borrador al reescribirlos. Las altas van sin tachado y un archivado que MHD vuelve a traer lo pierde (los tachados de los archivados eran restos de PrestaShop; se borraron el 2026-12-09).
+- **Los tachados se ponen a propósito**, con la lista de ofertas de David. La primera carga (2026-12-09): 780 tachados con el PVP de MHD del 5 de diciembre, etiqueta «Oferta» en los productos de `ofertas.xlsx` y «SuperOferta» solo en el 10143075. Sin fecha de fin: la oferta dura hasta la lista siguiente.
+- **Aviso de rebaja falsa:** cada vez que la sincronización cambia un precio, lee el tachado de esos productos en Shopify. Si el precio nuevo iguala o supera al tachado, manda un correo con los códigos (evento `tachado-sin-rebaja` en `mhd_sync_events`).
+- La etiqueta «Oferta» solo la cambia la carga de ofertas: el importador la conserva al reescribir.
+
 ## Coste por artículo: el `triple_neto` del listado (David, 2026-12-02)
 
 El precio de compra va a Shopify como **coste por artículo** de la variante (`inventoryItem.cost`), para que Shopify calcule márgenes y beneficio. Sale del `triple_neto` del listado (`/products`), sin IVA, el mismo origen que el PVP (no de `/prices`, que es otra tarifa: el 2-12 difería en 13.379 productos). Se redondea a 2 decimales (`purchase-cost.ts`). Sin triple neto (nulo o 0) no se envía nada, nunca un 0: Shopify conserva el que tuviera.

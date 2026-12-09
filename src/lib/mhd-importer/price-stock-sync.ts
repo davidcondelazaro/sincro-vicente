@@ -1,7 +1,7 @@
 // Sincronización de precio y stock con Shopify (David, 2026-10-28; diseño en docs/SINCRONIZACIONES_MHD.md). Es un paso
 // de la vuelta de cada 30 minutos (sync-cycle.ts): precio (`pvp`) y stock salen los dos del listado de productos de MHD
 // (David, 2026-10-29; /prices y /stocks ya no se leen en cada vuelta). Esta pieza manda a Shopify solo lo que cambia
-// respecto a lo último enviado (mhd_shopify_price_stock), sin IA: el precio en la variante (sin precio tachado) y el
+// respecto a lo último enviado (mhd_shopify_price_stock), sin IA: el precio en la variante y el
 // stock en «Almacén MHD». Desde el 2026-12-02 también el coste por artículo: el triple neto del listado, sin IVA
 // (purchase-cost.ts), en la misma llamada que el precio; cambia aunque el PVP no cambie. Todo queda en mhd_sync_events. Los productos que no vienen en la lectura no se tocan: eso lo
 // deciden las bajas, con dos lecturas seguidas.
@@ -61,6 +61,7 @@ export async function syncPriceStock(deps: { db: SupabaseClient; shopify: Shopif
   const summary = { run: read.run, changes: changes.length, prices: priceChanges.filter((item) => item.sent_price === null || Number(item.sent_price) !== Number(item.price)).length, costs: priceChanges.filter(costChanged).length, stock: stockChanges.length, pricesSent: 0, stockSent: 0, errors: [] as string[] };
   if (options.dryRun) return { ok: true, dryRun: true, ...summary, sample: changes.slice(0, 10) };
 
+  const byCodeEarly = new Map(changes.map((item) => [item.codigo, item]));
   const location = STORE_RULES.locationIds["Almacén MHD"];
   const sent = new Map<string, { price?: number; stock?: number; cost?: number }>();
   // Stock: de 250 en 250 en una sola llamada cada lote. Se fijan las unidades «en existencia» (on_hand), no las
@@ -102,6 +103,9 @@ export async function syncPriceStock(deps: { db: SupabaseClient; shopify: Shopif
     }
   };
   await Promise.all(Array.from({ length: PRICE_STOCK_SYNC.priceConcurrency }, worker));
+  // Precio tachado que ya no es rebaja: el precio nuevo llega o supera al tachado (David, 2026-12-09).
+  try { await checkStrikeThrough(deps, [...sent].filter(([, value]) => value.price !== undefined).map(([codigo, value]) => ({ codigo, variant_id: byCodeEarly.get(codigo)!.variant_id, price: value.price! }))); }
+  catch (caught) { summary.errors.push(`Revisar precios tachados: ${caught instanceof Error ? caught.message : String(caught)}`); }
 
   // Lo enviado queda apuntado (y en el histórico, un evento por cambio).
   const byCode = new Map(changes.map((item) => [item.codigo, item]));
@@ -132,9 +136,31 @@ function costChanged(item: Change) {
   return item.cost !== null && (item.sent_cost === null || Number(item.sent_cost) !== Number(item.cost));
 }
 
-// La variante que se manda: precio sin tachado y, si lo hay, el coste por artículo.
+// La variante que se manda: el precio y, si lo hay, el coste por artículo. El precio tachado no se envía (David,
+// 2026-12-09): lo ponemos a propósito (ofertas) y la sincronización no lo pisa en ningún producto.
 function variantInput(item: Change) {
-  return { id: item.variant_id, price: Number(item.price).toFixed(2), compareAtPrice: null, ...(item.cost !== null ? { inventoryItem: { cost: Number(item.cost).toFixed(2) } } : {}) };
+  return { id: item.variant_id, price: Number(item.price).toFixed(2), ...(item.cost !== null ? { inventoryItem: { cost: Number(item.cost).toFixed(2) } } : {}) };
+}
+
+// Avisa de los productos cuyo precio nuevo iguala o supera su precio tachado: en la web se vería una rebaja falsa
+// («antes 299 €, ahora 310 €»). Se lee el tachado actual en Shopify de lo que cambió de precio; el aviso va por correo
+// con los códigos (uno por cada grupo distinto de productos, para que uno nuevo no quede callado por el anterior).
+export async function checkStrikeThrough(deps: { db: SupabaseClient; shopify: ShopifyConfig }, items: { codigo: string; variant_id: string; price: number }[]) {
+  const wrong: { codigo: string; price: number; compareAt: number }[] = [];
+  for (let i = 0; i < items.length; i += 250) {
+    const batch = items.slice(i, i + 250);
+    const data = await shopifyGraphql<{ nodes: ({ id: string; compareAtPrice: string | null } | null)[] }>(deps.shopify, `query($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id compareAtPrice } } }`, { ids: batch.map((item) => item.variant_id) });
+    const compareAt = new Map(data.nodes.filter(Boolean).map((node) => [node!.id, Number(node!.compareAtPrice ?? 0)]));
+    for (const item of batch) {
+      const value = compareAt.get(item.variant_id) ?? 0;
+      if (value > 0 && Number(item.price) >= value) wrong.push({ codigo: item.codigo, price: Number(item.price), compareAt: value });
+    }
+  }
+  if (!wrong.length) return wrong;
+  const codes = wrong.map((item) => item.codigo).sort();
+  await event(deps.db, "tachado-sin-rebaja", { codes, items: wrong.slice(0, 200) });
+  await sendAlert(deps.db, { key: `precio-stock:tachado:${codes.join(",").slice(0, 400)}`, quietMinutes: 24 * 60, subject: `Precio tachado sin rebaja en ${wrong.length} producto${wrong.length === 1 ? "" : "s"}`, lines: ["MHD ha cambiado el precio y ya no es menor que el precio tachado. En la web se ve una rebaja que no existe: quita o cambia el tachado.", ...wrong.slice(0, 30).map((item) => `${item.codigo}: precio ${item.price.toFixed(2)} € · tachado ${item.compareAt.toFixed(2)} €`), ...(wrong.length > 30 ? [`…y ${wrong.length - 30} más.`] : [])], href: "/importar-datos-mhd" });
+  return wrong;
 }
 
 // Operación masiva de Shopify con los precios y costes (productVariantsBulkUpdate por producto, una línea por producto).
