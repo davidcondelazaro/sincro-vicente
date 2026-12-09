@@ -3,6 +3,7 @@ import { EMAIL_PREFIX, escapeHtml } from "@/lib/email";
 import { extraSections, type Cell, type Kpi, type Section, type Tone } from "./daily-report-extra";
 import type { CycleStep } from "./sync-cycle";
 import { seccionResumen as merchantSection } from "@/lib/merchant/estado";
+import { dailySection as orderingSection } from "@/lib/collection-order/runner";
 
 // Resumen de las sincronizaciones y el importador (David, 2026-10-26: «resumen diario a las 9:00»; 2026-10-29: cada hora
 // durante unos días, hasta que todo esté estable, y «mucho más detalle»). Cuenta lo de las últimas `hours` horas (24 en
@@ -185,6 +186,10 @@ export async function buildDailyReport(db: SupabaseClient, now = new Date(), hou
   // Google Merchant (src/lib/merchant, 2026-11-17): portes en Merchant Center, cola y avisos de Google.
   const merchant = await merchantSection(db, since).catch((caught) => ({ id: "google-merchant", title: "Google Merchant", warn: true, lines: [`No se pudo leer: ${caught instanceof Error ? caught.message : String(caught)}`] }));
   if (merchant) sections.push(merchant as Section);
+
+  // Ordenación de colecciones (src/lib/collection-order, 2026-12-09): pasadas terminadas en el periodo.
+  const ordering = await orderingSection(db, since).catch((caught) => ({ id: "ordenacion", title: "Ordenación de colecciones", warn: true, lines: [`No se pudo leer: ${caught instanceof Error ? caught.message : String(caught)}`] }));
+  if (ordering) sections.push(ordering as Section);
 
   const sent = alertsResult.data ?? [];
   if (sent.length) sections.push({ id: "avisos", title: "Avisos enviados", warn: true, kpis: [{ id: "avisos", label: "Avisos enviados", value: sent.length, sub: "Fallos graves y frenos al momento", tone: "warn" }], lines: sent.map((item) => {

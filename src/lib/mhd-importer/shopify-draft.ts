@@ -414,7 +414,7 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
     ...(warranty.types?.length ? [{ namespace: "custom", key: "garantias_tipos", type: "list.single_line_text_field", value: JSON.stringify(warranty.types) }]
       : warranty.current ? [{ namespace: "custom", key: "garantias_tipos", type: "list.single_line_text_field", value: warranty.current }] : []),
   ];
-  const KEEP_ON_REFRESH = new Set(["custom.disponibilidad_con_stock", "custom.disponibilidad_sin_stock", "custom.prioridad"]);
+  const KEEP_ON_REFRESH = new Set(["custom.disponibilidad_con_stock", "custom.disponibilidad_sin_stock"]);
   // El proveedor se conserva solo si esta vez no llega de MHD (no se borra lo que ya había).
   const KEEP_IF_NOT_SENT = new Set(["custom.proveedor_codigo", "custom.proveedor_nombre"]);
   const sentKeys = new Set(metafields.map((item) => `${item.namespace}.${item.key}`));
