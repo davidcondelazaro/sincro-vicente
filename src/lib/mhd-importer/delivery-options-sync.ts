@@ -2,6 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendAlert } from "./alerts";
 import { latestRead } from "./price-stock-sync";
 import { shopifyGraphql, type ShopifyConfig } from "./store-filters";
+import { FREE_SHIPPING_TAG, withFreeShipping } from "./free-shipping";
+
+export { FREE_SHIPPING_TAG, withFreeShipping };
 
 // Opciones de entrega en Shopify (David, 2026-10-26: «se actualizan solas, siempre»; docs/SINCRONIZACIONES_MHD.md). Paso
 // de la vuelta: lleva los portes y servicios de cada aparato al metacampo custom.opciones_entrega, del que beben el
@@ -16,6 +19,19 @@ type UserError = { field?: string[] | null; message: string };
 export const DELIVERY_OPTIONS_SYNC = { defaultMax: 500, compareBatch: 1000, readBatch: 100, writeBatch: 25, budgetMs: 60_000, riseShare: 1.5 };
 const SERVICE_KEYS = ["subida_puerta_particulares", "instalacion_particulares", "retirada_usado_particulares"];
 const AMOUNT_KEYS = [...SERVICE_KEYS, "gastos_envio_peninsula_particulares", "gastos_envio_baleares_particulares", "gastos_envio_portugal_baremo_1_particulares", "gastos_envio_portugal_baremo_2_particulares"];
+
+// Productos con la etiqueta de portes gratis (ids de Shopify). Activos o en borrador: los archivados no se tocan.
+export async function freeShippingProducts(shopify: ShopifyConfig) {
+  const ids = new Set<string>();
+  let after: string | null = null;
+  do {
+    const data: { products: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { id: string; tags: string[] }[] } } = await shopifyGraphql(shopify, `query($q: String!, $after: String) { products(first: 250, after: $after, query: $q) { pageInfo { hasNextPage endCursor } nodes { id tags } } }`, { q: `tag:${FREE_SHIPPING_TAG} AND -status:archived`, after });
+    // La búsqueda de Shopify no distingue mayúsculas: se confirma la etiqueta exacta.
+    for (const node of data.products.nodes) if (node.tags.includes(FREE_SHIPPING_TAG)) ids.add(node.id);
+    after = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
+  } while (after);
+  return ids;
+}
 
 const amount = (value: unknown) => value === null || value === undefined || value === "" ? null : Number(value);
 
@@ -87,6 +103,22 @@ export async function syncDeliveryOptions(deps: { db: SupabaseClient; shopify: S
     const { data, error } = await db.rpc("mhd_delivery_options_changes", { p_run: read.run, p_codigos: codes.slice(i, i + DELIVERY_OPTIONS_SYNC.compareBatch) });
     if (error) throw new Error(error.message);
     changes = changes.concat((data ?? []) as Change[]);
+  }
+  // Portes gratis: a lo que cambia en MHD se le aplica la etiqueta, y los productos con la etiqueta entran aunque MHD
+  // no haya cambiado nada (si no, poner la etiqueta no haría nada hasta el siguiente cambio de MHD). Quitarla no
+  // necesita nada más: lo enviado (con 0) deja de coincidir con MHD y el producto vuelve a sus portes.
+  const free = await freeShippingProducts(shopify);
+  changes = changes.map((item) => free.has(item.product_id) ? { ...item, options: withFreeShipping(item.options) } : item)
+    .filter((item) => !item.sent || !sameDeliveryOptions(item.sent, item.options));
+  const listed = new Set(changes.map((item) => item.product_id));
+  const missing = [...free].filter((id) => !listed.has(id));
+  if (missing.length) {
+    const { data: rows, error } = await db.from("mhd_shopify_delivery_options").select("codigo,product_id,options").in("product_id", missing);
+    if (error) throw new Error(error.message);
+    for (const row of (rows ?? []) as { codigo: string; product_id: string; options: Options }[]) {
+      const wanted = withFreeShipping(row.options);
+      if (!sameDeliveryOptions(row.options, wanted)) changes.push({ codigo: row.codigo, product_id: row.product_id, options: wanted, sent: row.options });
+    }
   }
   // Primero lo ya comprobado, que es lo que de verdad ha cambiado
   changes.sort((a, b) => Number(a.sent === null) - Number(b.sent === null));

@@ -11,6 +11,7 @@ import { mediaBytes, releaseUploadedVideos, videoBytes } from "./media-store";
 import { SHOPIFY_CATEGORY_BY_FAMILY } from "./shopify-categories";
 import { noTrace, type Trace } from "./trace";
 import { shopifyGraphql, type ShopifyConfig } from "./store-filters";
+import { FREE_SHIPPING_TAG, withFreeShipping } from "./free-shipping";
 import { ID_PRODUCT_FIELDS, rememberShopifyIds, rememberShopifyStatus, storeProductsByEan } from "./shopify-ids";
 import { readWarrantyBlock, refurbishedTitle, warrantyTypesFromBlock } from "./warranty-types";
 import { isRefurbished, keepRefurbishedInDraft } from "./refurbished";
@@ -241,9 +242,9 @@ async function releaseProductRedirects(deps: { db: SupabaseClient; shopify: Shop
 }
 
 // Etiquetas que se conservan al pisar un producto (David, 2026-10-27): de ellas cuelgan las colecciones Ofertas y
-// Novedades. Las demás (las de categoría del árbol viejo, SuperOferta, Descatalogado…) se quitan. «Promociones» se quitó
+// Novedades, y «PortesGratis» (David, 2026-12-09: portes gratis a península, ver delivery-options-sync.ts). Las demás (las de categoría del árbol viejo, SuperOferta, Descatalogado…) se quitan. «Promociones» se quitó
 // el 2026-10-28: las promociones son colecciones de Shopify dadas de alta a mano (docs/promociones.md del tema).
-const KEEP_TAGS = new Set(["Oferta", "Novedad"]);
+const KEEP_TAGS = new Set(["Oferta", "Novedad", FREE_SHIPPING_TAG]);
 // Subida de vídeos mp4 a Shopify (ver la parte de vídeos de createShopifyDraft). Vuelta a true el 2026-11-16 con el
 // plan Advanced; los productos subidos sin vídeos los recibe la tanda «solo vídeos» (uploadShopifyVideos).
 const UPLOAD_VIDEOS = true;
@@ -397,8 +398,11 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
     return { ...decision, current };
   }, (result) => `${result.reason}${result.current ? ` (se conserva ${result.current})` : ""}`);
   if (warranty.unknown.length) t.event("aviso", "Garantías (MHD)", `Garantías de MHD que no se reconocen (no se ofrecen): ${warranty.unknown.join("; ")}.`);
+  // Portes gratis: con la etiqueta «PortesGratis» el metacampo de portes va con la península a 0, igual que en la
+  // sincronización de opciones de entrega.
+  const freeShipping = Boolean(existing?.tags.includes(FREE_SHIPPING_TAG));
   const metafields = [
-    ...shop.metafields.filter((item) => item.value !== ""),
+    ...shop.metafields.filter((item) => item.value !== "").map((item) => freeShipping && item.namespace === "custom" && item.key === "opciones_entrega" ? { ...item, value: JSON.stringify(withFreeShipping(JSON.parse(item.value))) } : item),
     ...(labelId ? [{ namespace: "custom", key: "etiqueta_energetica", type: "file_reference", value: labelId }] : []),
     ...(documentIds.length ? [{ namespace: "custom", key: "documentos", type: "list.file_reference", value: JSON.stringify(documentIds) }] : []),
     ...(videoIds.length ? [{ namespace: "custom", key: "videos", type: "list.file_reference", value: JSON.stringify(videoIds) }] : []),

@@ -495,7 +495,7 @@ test("servicios: sin valor o sin producto activo", () => {
   assert.deepEqual(missingServiceTariffs([aparato("A", "5.99")], {}).map((item) => item.sku), ["SUBIDA-599"]);
 });
 
-const { sameDeliveryOptions, notableChanges, looksBroken } = await jiti.import("../src/lib/mhd-importer/delivery-options-sync.ts");
+const { sameDeliveryOptions, notableChanges, looksBroken, withFreeShipping } = await jiti.import("../src/lib/mhd-importer/delivery-options-sync.ts");
 
 test("opciones de entrega: se comparan importes, y sin metacampo equivale a todo vacío", () => {
   assert.equal(sameDeliveryOptions({ gastos_envio_peninsula_particulares: 9.9, subida_puerta_particulares: null }, { gastos_envio_peninsula_particulares: "9.90" }), true);
@@ -579,4 +579,17 @@ test("proveedor: dos metacampos por producto", () => {
     { ownerId: "gid://shopify/Product/1", namespace: "custom", key: "proveedor_codigo", type: "number_integer", value: "26" },
     { ownerId: "gid://shopify/Product/1", namespace: "custom", key: "proveedor_nombre", type: "single_line_text_field", value: "DESYMAN" },
   ]);
+});
+
+test("portes gratis: la península a 0 y el resto de MHD intacto", () => {
+  const mhd = { gastos_envio_peninsula_particulares: 15.99, gastos_envio_baleares_particulares: 58.99, gastos_envio_portugal_baremo_2_particulares: 15.33, subida_puerta_particulares: 8.99 };
+  const free = withFreeShipping(mhd);
+  assert.equal(free.gastos_envio_peninsula_particulares, 0);
+  assert.equal(free.gastos_envio_baleares_particulares, 58.99);
+  assert.equal(free.subida_puerta_particulares, 8.99);
+  assert.equal(mhd.gastos_envio_peninsula_particulares, 15.99);
+  // Sin envío a península en MHD (null) no se convierte en gratis.
+  assert.equal(withFreeShipping({ gastos_envio_peninsula_particulares: null }).gastos_envio_peninsula_particulares, null);
+  // Lo ya enviado con 0 coincide con lo deseado: no se reescribe en cada vuelta.
+  assert.ok(sameDeliveryOptions(free, withFreeShipping(free)));
 });

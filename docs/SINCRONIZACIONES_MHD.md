@@ -288,6 +288,7 @@ producto activo o en borrador, incluidos los ya publicados. Sin IA ni revisión.
   es normal (David, 2026-11-08; el 5-11 frenó 1.750 productos por un ajuste de portes
   a península). Las subidas de más del 50 % llegan en el aviso de cambios a revisar, que desde el 17-11-2026 está apagado (Configuración › Portes y servicios, `delivery_changes_alert`).
 - Un valor puesto a mano en el metacampo se sobrescribe: manda MHD.
+- **Portes gratis (David, 2026-12-09):** la etiqueta `PortesGratis`, puesta a mano en Shopify, deja a 0 los portes a península (`free-shipping.ts`); Baleares, Portugal y los servicios siguen llegando de MHD. En cada vuelta se buscan en Shopify los productos con la etiqueta, así que basta con ponerla: no hay que esperar a un cambio de MHD ni poner el 0 a mano. Al quitarla, en la vuelta siguiente vuelven los portes de MHD. El importador aplica lo mismo al reescribir y conserva la etiqueta. El pago, el carrito y Google Merchant leen el metacampo, así que dan 0 € sin saber nada de la etiqueta. Si MHD no envía a península (`null`), se deja como está. Ojo: el producto sigue contando como unidad en el descuento de portes por varios artículos.
 - **Pedidos ya pagados:** si cambian los portes antes de exportar, el pedido deja de
   cuadrar con lo cobrado y se bloquea con el motivo a la vista, hasta revisarlo.
 
