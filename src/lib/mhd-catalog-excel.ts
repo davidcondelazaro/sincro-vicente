@@ -42,8 +42,7 @@ export function buildCatalogEmail(rows: CatalogRow[], readAt: Date) {
   const xlsx = buildXlsx([{ name: "Artículos MHD", rows: sheet, widths: WIDTHS, freeze: { rows: 1, cols: 2 }, filter: true }]);
   const subject = `Catálogo MHD del ${spanishDay(day)}: ${integer(rows.length)} artículos`;
   const intro = `Adjunto el Excel con los ${integer(rows.length)} artículos que envía MHD (lectura del ${spanishDay(day)} a las ${madridTime(readAt)}), sin garantías.`;
-  const columns = "Columnas: SKU, EAN, título, línea, familia, subfamilia, marca, proveedor, precio de venta (PVP con IVA), precio de compra (triple neto, sin IVA), stock y portes por zona.";
-  return { subject, text: `${intro}\n\n${columns}`, html: `<p>${escapeHtml(intro)}</p><p>${escapeHtml(columns)}</p>`, xlsx, filename: `catalogo-mhd-${day}.xlsx`, day };
+  return { subject, text: intro, html: `<p>${escapeHtml(intro)}</p>`, xlsx, filename: `catalogo-mhd-${day}.xlsx`, day };
 }
 
 type Recipients = { para: string[]; copia: string[] };

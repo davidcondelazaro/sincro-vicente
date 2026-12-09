@@ -28,6 +28,7 @@ test("catálogo: asunto y nombre del fichero con la fecha de Madrid", () => {
   assert.equal(email.subject, "Catálogo MHD del 10/12/2026: 2 artículos");
   assert.equal(email.filename, "catalogo-mhd-2026-12-10.xlsx");
   assert.match(email.text, /lectura del 10\/12\/2026 a las 00:30/);
+  assert.doesNotMatch(email.text, /Columnas/, "sin la lista de columnas (David, 2026-12-09)");
 });
 
 test("catálogo: cabecera, textos limpios y el triple neto sin redondear", () => {
