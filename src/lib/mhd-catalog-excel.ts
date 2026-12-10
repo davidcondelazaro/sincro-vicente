@@ -54,14 +54,18 @@ async function recipients(db: SupabaseClient): Promise<Recipients | null> {
   return para.length ? { para, copia: clean(value.copia) } : null;
 }
 
-// La API de la base devuelve 1.000 filas por llamada: se piden por páginas.
-async function catalogRows(db: SupabaseClient, run: string) {
+// La API de la base devuelve 1.000 filas por llamada: se piden por páginas, cada una desde el último código de la
+// anterior. Entran los productos vistos desde el inicio de la lectura (`desde`): los de esa lectura y los que ya ha
+// vuelto a ver la siguiente, si está en marcha. Así no se pierden filas mientras se pide (migración 20261210090000).
+async function catalogRows(db: SupabaseClient, desde: string) {
   let rows: CatalogRow[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.rpc("mhd_catalogo_excel", { p_run: run }).range(from, from + 999);
+  for (let after = ""; ;) {
+    const { data, error } = await db.rpc("mhd_catalogo_excel", { p_desde: desde, p_after: after, p_limit: 1000 });
     if (error) throw error;
-    rows = rows.concat((data ?? []) as CatalogRow[]);
-    if (!data || data.length < 1000) return rows;
+    const page = (data ?? []) as CatalogRow[];
+    rows = rows.concat(page);
+    if (page.length < 1000) return rows;
+    after = page[page.length - 1].codigo;
   }
 }
 
@@ -75,12 +79,21 @@ export async function sendCatalogExcel(db: SupabaseClient, options: { test?: str
     }
     return { ok: false, error: read.reason };
   }
-  const { data: run, error: runError } = await db.from("mhd_catalog_import_runs").select("last_activity_at").eq("id", read.run).single();
-  if (runError) throw runError;
-  const rows = await catalogRows(db, read.run);
-  const email = buildCatalogEmail(rows, new Date(run.last_activity_at));
   const to = options.test ? { para: options.test, copia: [] } : await recipients(db);
   if (!to) return { ok: false, error: "Faltan los destinatarios (store_settings «catalogo_mhd_excel_emails»)" };
+  // Uno al día: reserva atómica antes de preparar nada (el 10-12 la ruta se ejecutó dos veces). Si el envío falla,
+  // se quita la reserva para poder repetirlo.
+  const claim = options.test ? null : await db.rpc("mhd_alert_claim", { p_key: `catalogo-excel:envio:${madridDay(new Date())}`, p_since: new Date(Date.now() - 20 * 3_600_000).toISOString() });
+  if (claim?.error) throw claim.error;
+  if (claim && claim.data === null) return { ok: true, skipped: "Ya se ha mandado hoy" };
+  const release = async () => { if (claim?.data) await db.from("mhd_sync_events").delete().eq("id", claim.data); };
+  let rows: CatalogRow[]; let email: ReturnType<typeof buildCatalogEmail>;
+  try {
+    const { data: run, error: runError } = await db.from("mhd_catalog_import_runs").select("started_at,last_activity_at").eq("id", read.run).single();
+    if (runError) throw runError;
+    rows = await catalogRows(db, run.started_at);
+    email = buildCatalogEmail(rows, new Date(run.last_activity_at));
+  } catch (caught) { await release(); throw caught; }
   const result = await sendEmail({
     to: to.para, cc: to.copia.length ? to.copia : undefined, subject: options.test ? `[Prueba] ${email.subject}` : email.subject, html: email.html, text: email.text,
     idempotencyKey: options.test ? `catalogo-mhd-prueba-${Date.now()}` : `catalogo-mhd-${madridDay(new Date())}`,
@@ -88,6 +101,7 @@ export async function sendCatalogExcel(db: SupabaseClient, options: { test?: str
   });
   const detail = { run: read.run, rows: rows.length, bytes: email.xlsx.length, to: to.para, cc: to.copia, test: Boolean(options.test), sent: result.ok, error: result.ok ? null : result.error };
   await db.from("mhd_sync_events").insert({ sync: SYNC, kind: result.ok ? "envio" : "error", detail });
+  if (!result.ok) await release();
   if (!result.ok && !options.test) await sendAlert(db, { key: "catalogo-excel:error", subject: "Excel del catálogo de MHD sin enviar", lines: ["No se ha podido mandar el Excel diario del catálogo de MHD:", result.error] });
   return { ok: result.ok, rows: rows.length, subject: email.subject, ...(result.ok ? {} : { error: result.error }) };
 }

@@ -341,3 +341,9 @@ Cada día a las **8:00 de Madrid** sale un correo con el Excel de los artículos
 - **Prueba:** `POST /api/catalogo-mhd-excel?prueba=1&para=correo` con la cabecera `x-mhd-import-token`: solo a ese
   correo, con «[Prueba]» en el asunto.
 - Cada envío queda en `mhd_sync_events` (sync `catalogo-excel`).
+- **10-12-2026, primer envío:** a Rubén le llegó bien a las 8:01, pero la ruta se ejecutó dos veces y la segunda
+  falló (Resend rechazó la misma clave de envío con otro contenido) y avisó a David. Tardaba casi 2 min porque cada
+  página volvía a calcular todo el catálogo, y la lectura de las 8:02 iba quitando filas. Arreglado
+  (migración `20261210090000`): páginas desde el último código (~0,3 s cada una), productos vistos desde el inicio
+  de la lectura (no se pierden filas aunque la siguiente esté en marcha) y **un envío al día** con reserva atómica
+  (`mhd_alert_claim`, clave `catalogo-excel:envio:AAAA-MM-DD`; si el envío falla, se libera).
