@@ -105,6 +105,19 @@ El precio de compra va a Shopify como **coste por artículo** de la variante (`i
 - **Garantías de Garantía3 (David, 2026-12-02: «se puede meter en las garantías»):** no están en `store_shopify_ids` ni en el listado de MHD, así que la sincronización no las ve. Coste puesto a mano en las 22 el 2-12, con el `triple_neto` del bloque `garantia3` de las fichas (descarga del 14-11, `outputs/mhd-garantias-distintas-2026-11-14.json`; la tarifa de MHD del 16-11 no trae precio de compra), redondeado a 2 decimales. En todas queda por debajo del precio de venta. Si MHD cambia ese triple neto, hay que volver a ponerlo a mano.
 - Los pedidos anteriores no tienen coste en los informes de beneficio: Shopify guarda el coste en el momento de cada pedido.
 
+## Freno de margen (David, 2026-12-10: «no podemos vender por debajo de coste»)
+
+**Margen** = (PVP sin IVA − coste) / PVP sin IVA. El PVP de MHD lleva IVA y el triple neto no (comprobado el 10-12: el PVP es ×1,69 el triple neto en lo que va al 21 % y ×1,52 en lo que va al 10 %, el mismo margen quitando cada IVA; una factura de MHD cobra el PVP con el IVA dentro). Mínimo: `margin_min_pct` (1 %, Configuración › Freno de margen). Código: `margin.ts` (reglas, con pruebas), `margin-brake.ts` (borrador, avisos, resumen) y `price-stock-sync.ts`.
+
+- **Precio nuevo de MHD sin margen** (o que llega sin triple neto): no se publica. Se queda el que había, el coste nuevo sí se manda, y se avisa. En la vuelta siguiente vuelve a mirarse: si MHD lo arregla, sale.
+- **Producto activo cuyo precio publicado no cubre el coste** (sube el coste, o el precio anterior tampoco tenía margen): **pasa a borrador** (David: «borrador hasta que vuelva a venir bien»; también para lo de adelante). Mientras, su URL da 404 y sale de Google Shopping. Vuelve solo a activo en la primera vuelta en la que el precio y el coste publicados den el margen. Solo se reactiva lo que pasó a borrador el freno (`mhd_margin_holds.drafted`), nunca los borradores de revisión, «Avisar a MHD» o reacondicionados.
+- **PVP o triple neto a 0 o vacío** en un producto de la tienda: se queda lo que había y se avisa (hasta el 10-12 no había pasado nunca con el triple neto; con el PVP, 2 pilas en borrador).
+- **Altas e importador:** sin margen o sin triple neto, el producto sube en borrador con el aviso «Sin margen»/«Sin coste». Si el margen es lo único que lo deja en borrador, queda en el freno y la vuelta lo activa cuando lo tenga; si además tiene revisión pendiente, lo activa quien lo revise, y si lo activa sin margen, la vuelta siguiente lo vuelve a pasar a borrador.
+- **Publicar igualmente** (utils › Precios retenidos): aprueba el PVP y el coste que trae MHD en ese momento (`mhd_margin_approvals`); la vuelta siguiente lo publica y lo activa. Si MHD cambia cualquiera de los dos, el freno vuelve a mirarlo. Activarlo a mano en Shopify no sirve: la vuelta siguiente lo vuelve a pasar a borrador.
+- **Seguro:** si en una vuelta habría que pasar a borrador más de `margin_draft_max` productos (200), no se pasa ninguno y se avisa (sería un dato roto de MHD). Retener precios no tiene tope.
+- **Avisos:** correo al momento con lo nuevo (borradores, precios retenidos, datos a 0 y lo que vuelve a activo), a `margin_emails` o, si está vacío, a los de los avisos graves; sección «Freno de margen» en el resumen diario; registro en `mhd_sync_events` (sync `margen`: `retenido`, `borrador`, `activado`, `sin-coste`, `sin-pvp`, `freno`).
+- **Puesta en marcha (10-12):** con el 1 %, la primera vuelta pasa a borrador 21 productos: las campanas Teka CNL 6415 (−2,16 %) y Aspes AGF5200CX (−0,89 %), y 19 de 1 € (pilas, cartuchos Dayma y Diesel Print, dos «refrigeradores» que por su dirección son pasta térmica). MHD redondea el PVP a euros enteros (568 activos a 1 €): los de 1 € solo vuelven si MHD sube el precio o baja el coste, o con «Publicar igualmente».
+
 ## Stock y pedidos: se fijan las unidades «en existencia» (David, 2026-10-29)
 
 Shopify cuenta disponibles (se pueden vender), comprometidas (pedidos sin enviar) y en existencia (la suma). La sincronización y la subida del importador fijan **en existencia** (`on_hand`) al stock de MHD en «Almacén MHD», y Shopify resta lo comprometido. Así una unidad vendida que MHD aún no ha registrado no se vuelve a vender. Entre que MHD registra el pedido y se marca como enviado en Shopify, la web enseña una unidad de menos (el error seguro); al marcar el envío vuelve a cuadrar. Fijar las disponibles podría vender dos veces la misma unidad.
@@ -116,7 +129,7 @@ Un solo reloj: pg_cron abre una vuelta cada 30 minutos (`mhd_sync_cycle_start`, 
 
 1. **Conexiones:** Shopify y MHD (si fallan, la vuelta se para y llega un aviso); Anthropic, Icecat y Garantía3 (aviso, pero precio y stock siguen); Resend (en rojo en Inicio). Garantía3 se comprueba siempre con el token de producción y un EAN inexistente, sin crear contratos.
 2. **Lectura del listado de MHD** (~3½ min). Al acabar, la base llama al paso siguiente (disparador `mhd_sync_read_finished`).
-3. **Precio, coste y stock** a Shopify (solo lo que cambia).
+3. **Precio, coste y stock** a Shopify (solo lo que cambia), con el [freno de margen](#freno-de-margen-david-2026-12-10-no-podemos-vender-por-debajo-de-coste).
 4. **Agotados en MHD** (abajo).
 5. **Altas** (abajo): lo nuevo, a la tanda «Altas automáticas».
 6. **Avisos de tandas terminadas:** **apagados hasta nuevo aviso** (David, 2026-10-31: al momento, solo frenos y avisos graves; el resto, en el resumen diario). Se encienden con `job_notice_emails` = `true` en `store_settings` (`job-notices.ts`).

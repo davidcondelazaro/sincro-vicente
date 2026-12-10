@@ -17,6 +17,8 @@ import { readWarrantyBlock, refurbishedTitle, warrantyTypesFromBlock } from "./w
 import { isRefurbished, keepRefurbishedInDraft } from "./refurbished";
 import { productLock } from "./locks";
 import { purchaseCost } from "./purchase-cost";
+import { hasMargin, isApproved, marginPct, type Approval } from "./margin";
+import { marginMinPct } from "./margin-brake";
 
 // Regla de David (2026-10-26): los productos con revisión pendiente se suben igual, como borrador, y se revisan antes de
 // publicar. Llevan esta etiqueta mientras estén pendientes en la cola; al marcarlos «Está bien» se quita.
@@ -433,7 +435,7 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // (los tachados de los archivados eran restos de PrestaShop).
   const [{ data: stockRow, error: stockError }, { data: listed, error: listedError }] = await Promise.all([
     deps.db.from("mhd_catalog_stock").select("stock").eq("codigo", product.codigo).maybeSingle(),
-    deps.db.from("mhd_catalog_products").select("pvp,triple_neto,stock,titulo").eq("codigo", product.codigo).maybeSingle(),
+    deps.db.from("mhd_catalog_products").select("pvp,triple_neto,stock,titulo,iva").eq("codigo", product.codigo).maybeSingle(),
   ]);
   if (stockError) throw stockError;
   if (listedError) throw listedError;
@@ -457,7 +459,15 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // También por el título de MHD o el de la tienda: MHD mete algunos en subfamilias normales (2026-11-26).
   const refurbished = keepRefurbishedInDraft(placement.familia, placement.familyTitle, product.family.subfamilyName, listed?.titulo, shop.title);
   if (refurbished) t.event("aviso", "Estado", "Reacondicionado: se queda en borrador hasta que se decida su grado y su garantía.");
-  const status = refurbished ? "DRAFT" : existing?.status === "ACTIVE" ? "ACTIVE" : reviewPending || decision?.status === "avisar_mhd" ? "DRAFT" : "ACTIVE";
+  const baseStatus = refurbished ? "DRAFT" : existing?.status === "ACTIVE" ? "ACTIVE" : reviewPending || decision?.status === "avisar_mhd" ? "DRAFT" : "ACTIVE";
+  // Freno de margen (David, 2026-12-10: sin margen = borrador hasta que MHD lo mande bien). Sin triple neto no se puede
+  // saber el margen: también en borrador. Si el margen es lo único que lo deja en borrador, la vuelta de cada 30 minutos
+  // lo activa sola cuando MHD mande precio o coste con margen (margin-brake.ts).
+  const [minPct, { data: approvalRow }] = await Promise.all([marginMinPct(deps.db), deps.db.from("mhd_margin_approvals").select("price,cost").eq("codigo", product.codigo).maybeSingle()]);
+  const iva = listed?.iva === null || listed?.iva === undefined ? 21 : Number(listed.iva);
+  const marginOk = isApproved(approvalRow as Approval | null, Number(price), cost) || hasMargin(price, cost, iva, minPct);
+  if (!marginOk) t.event("aviso", "Estado", cost === null ? "Sin coste: MHD no manda triple neto. Se queda en borrador hasta que lo mande con margen." : `Sin margen: ${marginPct(price, cost, iva)} % con el precio ${price} € y el coste ${cost.toFixed(2)} € (mínimo ${minPct} %). Se queda en borrador hasta que MHD lo mande con margen.`);
+  const status = marginOk ? baseStatus : "DRAFT";
   // También se filtran las de la prueba guardada: las procesadas antes del 27-10 traen las de categoría del árbol viejo
   // («Televisores», «TV OLED») y «Energética».
   const tags = [...new Set([...shop.tags, ...(existing?.tags ?? [])].filter((tag) => KEEP_TAGS.has(tag)).concat(reviewPending ? [REVIEW_TAG] : []))];
@@ -491,6 +501,14 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // Lo enviado de precio y stock, para que la sincronización de cada 30 min no lo vuelva a mandar (price-stock-sync.ts).
   const sentVariant = created.variants.nodes[0] as { id: string; inventoryItem?: { id: string } | null } | undefined;
   if (sentVariant?.inventoryItem?.id) await deps.db.from("mhd_shopify_price_stock").upsert({ codigo: product.codigo, product_id: created.id, variant_id: sentVariant.id, inventory_item_id: sentVariant.inventoryItem.id, price: Number(price), stock, ...(cost !== null ? { cost } : {}), sent_at: new Date().toISOString() });
+  // Borrador solo por el margen: queda en el freno para que la vuelta lo active cuando tenga margen. Si además tiene
+  // otra cosa pendiente (revisión, «Avisar a MHD», reacondicionado), lo activa quien lo revise; si lo activa sin margen,
+  // la vuelta siguiente lo vuelve a pasar a borrador.
+  if (!marginOk && baseStatus === "ACTIVE" && created.status === "DRAFT") {
+    const now = new Date().toISOString();
+    await deps.db.from("mhd_margin_holds").upsert({ codigo: product.codigo, product_id: created.id, variant_id: sentVariant?.id ?? null, drafted: true, drafted_at: now, shop_price: Number(price), shop_cost: cost, iva, margin_pct: marginPct(price, cost, iva), updated_at: now });
+    await deps.db.from("mhd_sync_events").insert({ sync: "margen", kind: "borrador", codigo: product.codigo, detail: { origen: "importador", precio: Number(price), coste: cost, margen: marginPct(price, cost, iva) } });
+  }
   // Al actualizar, productSet no borra los metacampos que ya no van (p. ej. la etiqueta, el EPREL o la ficha de Icecat
   // de otro modelo): se borran aquí los que gestiona el importador y esta vez no llevan valor.
   if (existing) {

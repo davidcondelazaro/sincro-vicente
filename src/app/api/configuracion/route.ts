@@ -20,6 +20,11 @@ const VALIDATE: Record<string, (value: unknown) => string | null> = {
   supplier_changes_alert: (value) => (typeof value === "boolean" ? null : "Valor no válido."),
   empty_collections_republish: (value) => (typeof value === "boolean" ? null : "Valor no válido."),
   supplier_switch_max: (value) => (Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 100000 ? null : "Pon un número entre 1 y 100.000."),
+  // Freno de margen (2026-12-10, margin.ts): margen mínimo sobre el precio sin IVA, tope de borradores de golpe y
+  // destinatarios propios (vacío = los de los avisos).
+  margin_min_pct: (value) => (typeof value === "number" && value >= 0 && value <= 50 ? null : "Pon un margen entre 0 y 50 %."),
+  margin_draft_max: (value) => (Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 30000 ? null : "Pon un número entre 1 y 30.000."),
+  margin_emails: (value) => (Array.isArray(value) && value.every((item) => typeof item === "string" && EMAIL.test(item)) ? null : "Pon correos válidos (o ninguno para usar los de los avisos)."),
   absence_brake_pct: (value) => (typeof value === "number" && value >= 0.5 && value <= 50 ? null : "Pon un porcentaje entre 0,5 y 50."),
   // Pedidos MHD (17-11-2026, docs/PEDIDOS_MHD_FASE_1.md › Automatización de pedidos)
   pedidos_exportar_auto_activo: (value) => (typeof value === "boolean" ? null : "Valor no válido."),

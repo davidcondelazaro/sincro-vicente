@@ -57,6 +57,14 @@ export default function SettingsPage() {
           <NumberSetting label="Productos a la vez por trabajador" suffix="productos" value={Number(settings.importer_max_concurrency?.value ?? 4)} step={1} onSave={(value) => save("importer_max_concurrency", value, "productos por trabajador")} />
           {stamp("importer_max_concurrency")}
         </Section>
+        <Section title="Freno de margen" text="No vendemos por debajo de coste. Margen = precio sin IVA menos el coste (el triple neto de MHD), sobre el precio sin IVA. Un precio nuevo de MHD sin margen no se publica (se queda el que había); un producto activo cuyo precio no cubre el coste pasa a borrador y vuelve solo cuando MHD lo manda con margen; lo que llega con el PVP o el triple neto a 0 se queda como estaba. Todo avisa por correo y se ve en Precios retenidos.">
+          <NumberSetting label="Margen mínimo" suffix="%" value={Number(settings.margin_min_pct?.value ?? 1)} step={0.5} onSave={(value) => save("margin_min_pct", value, "margen mínimo")} />
+          {stamp("margin_min_pct")}
+          <NumberSetting label="Seguro: si en una vuelta habría que pasar a borrador más productos que estos, no se pasa ninguno y llega un aviso (dato roto de MHD)" suffix="productos" value={Number(settings.margin_draft_max?.value ?? 200)} step={1} onSave={(value) => save("margin_draft_max", value, "seguro de borradores")} />
+          {stamp("margin_draft_max")}
+          <Emails label="Destinatarios de los avisos del freno (vacío: los de los avisos graves)" value={settings.margin_emails?.value} onSave={(list) => save("margin_emails", list, "destinatarios del freno de margen")} />
+          {stamp("margin_emails")}
+        </Section>
         <Section title="Agotados en MHD" text="MHD quita de su listado lo que su proveedor no tiene y lo vuelve a poner cuando hay stock. Lo que deja de venir (confirmado uno a uno con MHD) pasa a stock 0 y deja de venderse sin stock, pero sigue publicado; si vuelve, se repone solo. Solo pasa a baja (archivar y redirigir) si no vuelve en estos días.">
           <NumberSetting label="Días agotado antes de pasar a baja" suffix="días" value={Number(settings.absence_days?.value ?? 30)} step={1} onSave={(value) => save("absence_days", value, "días hasta la baja")} />
           {stamp("absence_days")}

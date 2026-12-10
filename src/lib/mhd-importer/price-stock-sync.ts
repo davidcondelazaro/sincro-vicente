@@ -9,8 +9,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { shopifyGraphql, type ShopifyConfig } from "./store-filters";
 import { STORE_RULES } from "./processor";
 import { sendAlert } from "./alerts";
+import { decidePrice, marginPct, type Approval } from "./margin";
+import { applyMarginBrake, marginMinPct, type Withheld } from "./margin-brake";
 
-type Change = { codigo: string; product_id: string; variant_id: string; inventory_item_id: string; price: number; stock: number; cost: number | null; sent_price: number | null; sent_stock: number | null; sent_cost: number | null };
+type Change = { codigo: string; product_id: string; variant_id: string; inventory_item_id: string; price: number; stock: number; cost: number | null; sent_price: number | null; sent_stock: number | null; sent_cost: number | null; iva: number | null };
+// Lo que se manda de cada variante: el precio elegido (el de MHD, o el que había si el freno de margen lo retiene; null =
+// no se manda precio) y el coste de MHD.
+type Outgoing = Change & { sendPrice: number | null };
 type UserError = { field?: string[] | null; message: string };
 
 // Seguros: la lectura tiene que ser reciente y completa (una a medias parecería que han cambiado o faltan miles).
@@ -58,8 +63,25 @@ export async function syncPriceStock(deps: { db: SupabaseClient; shopify: Shopif
   // Precio y coste van juntos en la variante: si cambia uno de los dos, se mandan los dos (el coste, solo si hay).
   const priceChanges = changes.filter((item) => item.sent_price === null || Number(item.sent_price) !== Number(item.price) || costChanged(item));
   const stockChanges = changes.filter((item) => item.sent_stock === null || item.sent_stock !== item.stock);
-  const summary = { run: read.run, changes: changes.length, prices: priceChanges.filter((item) => item.sent_price === null || Number(item.sent_price) !== Number(item.price)).length, costs: priceChanges.filter(costChanged).length, stock: stockChanges.length, pricesSent: 0, stockSent: 0, errors: [] as string[] };
-  if (options.dryRun) return { ok: true, dryRun: true, ...summary, sample: changes.slice(0, 10) };
+  // Freno de margen (David, 2026-12-10; margin.ts): un precio nuevo de MHD sin margen, o que llega sin triple neto, no
+  // se publica: se queda el que había (el coste sí se manda) y se avisa. Lo demás sale tal cual.
+  const minPct = await marginMinPct(deps.db);
+  const { data: approvalRows } = await deps.db.from("mhd_margin_approvals").select("codigo,price,cost");
+  const approvals = new Map((approvalRows ?? []).map((row) => [row.codigo as string, row as Approval]));
+  const withheld: Withheld[] = [];
+  const outgoing: Outgoing[] = [];
+  for (const item of priceChanges) {
+    const decision = decidePrice({ price: Number(item.price), cost: item.cost === null ? null : Number(item.cost), sentPrice: item.sent_price === null ? null : Number(item.sent_price), iva: item.iva === null ? null : Number(item.iva) }, minPct, approvals.get(item.codigo));
+    if (decision.send === "nuevo") { outgoing.push({ ...item, sendPrice: Number(item.price) }); continue; }
+    withheld.push({ codigo: item.codigo, product_id: item.product_id, variant_id: item.variant_id, price: Number(item.price), cost: item.cost === null ? null : Number(item.cost), iva: Number(item.iva ?? 21), shopPrice: item.sent_price === null ? null : Number(item.sent_price), shopCost: item.sent_cost === null ? null : Number(item.sent_cost), reason: decision.reason, newMarginPct: marginPct(item.price, item.cost, item.iva) });
+    const sendPrice = item.sent_price === null ? null : Number(item.sent_price);
+    if (sendPrice !== null || costChanged(item)) outgoing.push({ ...item, sendPrice });
+  }
+  const summary = { run: read.run, changes: changes.length, prices: priceChanges.filter((item) => item.sent_price === null || Number(item.sent_price) !== Number(item.price)).length, costs: priceChanges.filter(costChanged).length, stock: stockChanges.length, withheld: withheld.length, pricesSent: 0, stockSent: 0, errors: [] as string[], margin: null as Record<string, unknown> | null };
+  if (options.dryRun) {
+    const margin = await applyMarginBrake(deps, { run: read.run, withheld, complete: !options.codes?.length, dryRun: true });
+    return { ok: true, dryRun: true, ...summary, margin, sample: changes.slice(0, 10) };
+  }
 
   const byCodeEarly = new Map(changes.map((item) => [item.codigo, item]));
   const location = STORE_RULES.locationIds["Almacén MHD"];
@@ -81,23 +103,24 @@ export async function syncPriceStock(deps: { db: SupabaseClient; shopify: Shopif
   // que no gasta del límite de llamadas; se da por enviado al lanzarla y la vuelta siguiente repasa su resultado
   // (checkLastBulk). Con pocos, una llamada por producto, unas pocas a la vez; lo que no quepa en el tiempo de la vuelta
   // sale en la siguiente, porque no queda como enviado.
-  if (priceChanges.length >= PRICE_STOCK_SYNC.bulkFrom) {
+  const sentValues = (item: Outgoing) => ({ ...(item.sendPrice !== null ? { price: item.sendPrice } : {}), ...(item.cost !== null ? { cost: item.cost } : {}) });
+  if (outgoing.length >= PRICE_STOCK_SYNC.bulkFrom) {
     try {
-      const bulk = await launchPriceBulk(deps.shopify, priceChanges);
-      for (const item of priceChanges) sent.set(item.codigo, { ...sent.get(item.codigo), price: item.price, ...(item.cost !== null ? { cost: item.cost } : {}) });
-      summary.pricesSent = priceChanges.length;
-      await event(deps.db, "masivo", { bulk, codes: priceChanges.map((item) => item.codigo) });
+      const bulk = await launchPriceBulk(deps.shopify, outgoing);
+      for (const item of outgoing) sent.set(item.codigo, { ...sent.get(item.codigo), ...sentValues(item) });
+      summary.pricesSent = outgoing.length;
+      await event(deps.db, "masivo", { bulk, codes: outgoing.map((item) => item.codigo) });
     } catch (caught) { summary.errors.push(`Operación masiva de precios: ${caught instanceof Error ? caught.message : String(caught)}`); }
-    priceChanges.length = 0;
+    outgoing.length = 0;
   }
   let next = 0;
   const worker = async () => {
-    while (next < priceChanges.length && Date.now() - started < PRICE_STOCK_SYNC.budgetMs) {
-      const item = priceChanges[next++];
+    while (next < outgoing.length && Date.now() - started < PRICE_STOCK_SYNC.budgetMs) {
+      const item = outgoing[next++];
       try {
         const result = await shopifyGraphql<{ productVariantsBulkUpdate: { userErrors: UserError[] } }>(deps.shopify, `mutation($productId: ID!, $variants: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $productId, variants: $variants) { userErrors { field message } } }`, { productId: item.product_id, variants: [variantInput(item)] });
         if (result.productVariantsBulkUpdate.userErrors.length) throw new Error(result.productVariantsBulkUpdate.userErrors.map((e) => e.message).join("; "));
-        sent.set(item.codigo, { ...sent.get(item.codigo), price: item.price, ...(item.cost !== null ? { cost: item.cost } : {}) });
+        sent.set(item.codigo, { ...sent.get(item.codigo), ...sentValues(item) });
         summary.pricesSent += 1;
       } catch (caught) { summary.errors.push(`Precio ${item.codigo}: ${caught instanceof Error ? caught.message : String(caught)}`); }
     }
@@ -126,6 +149,10 @@ export async function syncPriceStock(deps: { db: SupabaseClient; shopify: Shopif
     ];
   });
   for (let i = 0; i < events.length; i += 1000) await deps.db.from("mhd_sync_events").insert(events.slice(i, i + 1000));
+  // Freno de margen, segunda parte (margin-brake.ts): con lo ya publicado, activos sin margen a borrador y vuelta a
+  // activo de los que ya lo tienen; avisos de lo retenido y de lo que llega a 0. Si falla, precio y stock ya están.
+  try { summary.margin = await applyMarginBrake(deps, { run: read.run, withheld, complete: !options.codes?.length }) as unknown as Record<string, unknown>; }
+  catch (caught) { summary.errors.push(`Freno de margen: ${caught instanceof Error ? caught.message : String(caught)}`); }
   await event(deps.db, summary.errors.length ? "error" : "vuelta", { ...summary, errors: summary.errors.slice(0, 20), seconds: Math.round((Date.now() - started) / 1000) });
   if (summary.errors.length) await sendAlert(deps.db, { key: "precio-stock:error", subject: `Precio y stock: ${summary.errors.length} errores al enviar a Shopify`, lines: [`Cambios: ${summary.changes} · enviados ${summary.pricesSent} precios y ${summary.stockSent} existencias.`, ...summary.errors.slice(0, 10).map(String)] });
   return { ok: summary.errors.length === 0, ...summary };
@@ -136,10 +163,10 @@ function costChanged(item: Change) {
   return item.cost !== null && (item.sent_cost === null || Number(item.sent_cost) !== Number(item.cost));
 }
 
-// La variante que se manda: el precio y, si lo hay, el coste por artículo. El precio tachado no se envía (David,
+// La variante que se manda: el precio elegido y, si lo hay, el coste por artículo. El precio tachado no se envía (David,
 // 2026-12-09): lo ponemos a propósito (ofertas) y la sincronización no lo pisa en ningún producto.
-function variantInput(item: Change) {
-  return { id: item.variant_id, price: Number(item.price).toFixed(2), ...(item.cost !== null ? { inventoryItem: { cost: Number(item.cost).toFixed(2) } } : {}) };
+function variantInput(item: Outgoing) {
+  return { id: item.variant_id, ...(item.sendPrice !== null ? { price: Number(item.sendPrice).toFixed(2) } : {}), ...(item.cost !== null ? { inventoryItem: { cost: Number(item.cost).toFixed(2) } } : {}) };
 }
 
 // Avisa de los productos cuyo precio nuevo iguala o supera su precio tachado: en la web se vería una rebaja falsa
@@ -164,7 +191,7 @@ export async function checkStrikeThrough(deps: { db: SupabaseClient; shopify: Sh
 }
 
 // Operación masiva de Shopify con los precios y costes (productVariantsBulkUpdate por producto, una línea por producto).
-async function launchPriceBulk(shopify: ShopifyConfig, items: Change[]) {
+async function launchPriceBulk(shopify: ShopifyConfig, items: Outgoing[]) {
   const { currentBulkOperation: current } = await shopifyGraphql<{ currentBulkOperation: { id: string; status: string } | null }>(shopify, `{ currentBulkOperation(type: MUTATION) { id status } }`);
   if (current && ["CREATED", "RUNNING"].includes(current.status)) throw new Error(`Ya hay una operación masiva en marcha (${current.id}).`);
   const lines = items.map((item) => JSON.stringify({ productId: item.product_id, variants: [variantInput(item)] })).join("\n");
