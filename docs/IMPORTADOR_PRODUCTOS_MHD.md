@@ -180,6 +180,23 @@ La subida (`createShopifyDraft`) usa `productSet` y reescribe casi toda la ficha
 - **Consecuencia que hay que vigilar:** antes, un alta con el mismo EAN que un producto activo de otro SKU lo refrescaba y le ponía el código de MHD. Ahora no se toca y ese código queda sin enlazar: no recibe precio ni stock de MHD hasta que se decida a mano. Queda apuntado en el registro del producto («Ya estaba en la tienda»).
 - **Pruebas:** `tests/mhd-importer-datos.test.mjs`, «ya subido».
 
+### Títulos sin repetir (David, 2026-12-12)
+
+Cada ficha se redacta por separado, así que salían títulos iguales (el 12-12, 547 grupos de título SEO y 508 de título
+de producto entre los publicados). Al subir (`titles.ts`, en `createShopifyDraft` y `updateShopifyTexts`):
+
+- El título SEO lleva la referencia del modelo si la lleva el título del producto.
+- Cada título se reserva en `mhd_importer_titles`. Si ya lo tiene otro producto: se añade « - color» y, si no basta, el
+  modelo. Lo de un producto archivado queda libre. Las direcciones no cambian.
+- Mismo título, modelo, color, coste y proveedor (si se saben los dos): **posible repetido**. El nuevo entra en borrador
+  y en la cola de revisión. «Está bien» quita la etiqueta; activarlo se hace a mano.
+- Si no hay color ni modelo que los distinga, se sube repetido con un aviso en el registro.
+
+No toca lo ya publicado: esos títulos se corrigen aparte (y habrá que anotar los nuevos en `mhd_importer_titles`).
+
+**Para activarlo:** aplicar antes la migración `20261212110000_titulos_sin_repetir.sql` (crea la tabla y la rellena con
+lo publicado) y después desplegar. Sin la tabla, se sube sin comprobar y queda un aviso.
+
 ### Velocidad del procesado (David, 2026-10-26: «nos lo vamos a tomar muy muy en serio»)
 
 Medido en producción con el banco de 41: 41 s por producto y 2,2 productos por minuto. A ese ritmo, las 29.873 fichas procesables serían unos 9 días. Cambios:

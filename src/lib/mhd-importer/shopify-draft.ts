@@ -19,6 +19,29 @@ import { productLock } from "./locks";
 import { purchaseCost } from "./purchase-cost";
 import { hasMargin, isApproved, marginPct, type Approval } from "./margin";
 import { marginMinPct } from "./margin-brake";
+import { claimTitles, type TitleData } from "./titles";
+
+// Título y título SEO con los que se sube (titles.ts): los que no tenga ya otro producto. Sin la tabla (migración sin
+// aplicar) se sube con los redactados y se avisa, para no parar las altas.
+async function uniqueTitles(db: SupabaseClient, trace: Trace, product: ProcessedProduct, brand: string | null, cost: number | null): Promise<{ title: string; metaTitle: string; duplicateOf: string | null }> {
+  const official = (text: string) => (brand ? withOfficialBrand(text, brand) : text);
+  const shop = product.shopify;
+  const color = product.filters?.["filtro.color"];
+  const data: TitleData = {
+    codigo: product.codigo, title: official(shop.title), metaTitle: official(shop.seo.title), model: product.model || null,
+    color: typeof color === "string" ? color : null, cost, supplier: shop.metafields.find((item) => item.namespace === "custom" && item.key === "proveedor_codigo")?.value ?? null,
+  };
+  try {
+    const claim = await trace.step("Títulos sin repetir", () => claimTitles(db, data), (result) => (result.title === data.title && result.metaTitle === data.metaTitle ? "sin cambios" : `«${result.title}» · SEO «${result.metaTitle}»`));
+    if (claim.repeated.length) trace.event("aviso", "Títulos sin repetir", `El título ${claim.repeated.map((kind) => (kind === "seo" ? "SEO" : "del producto")).join(" y el ")} ya lo tiene otro producto y no hay color ni modelo que los distinga.`);
+    return claim;
+  } catch (caught) {
+    const message = caught instanceof Error ? caught.message : String(caught);
+    if (!/mhd_importer_titles/.test(message) || !/does not exist|schema cache/i.test(message)) throw caught;
+    trace.event("aviso", "Títulos sin repetir", "Falta la tabla mhd_importer_titles (migración sin aplicar): se sube sin comprobar.");
+    return { title: data.title, metaTitle: data.metaTitle, duplicateOf: null };
+  }
+}
 
 // Regla de David (2026-10-26): los productos con revisión pendiente se suben igual, como borrador, y se revisan antes de
 // publicar. Llevan esta etiqueta mientras estén pendientes en la cola; al marcarlos «Está bien» se quita.
@@ -459,6 +482,13 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // También por el título de MHD o el de la tienda: MHD mete algunos en subfamilias normales (2026-11-26).
   const refurbished = keepRefurbishedInDraft(placement.familia, placement.familyTitle, product.family.subfamilyName, listed?.titulo, shop.title);
   if (refurbished) t.event("aviso", "Estado", "Reacondicionado: se queda en borrador hasta que se decida su grado y su garantía.");
+  const brand = shop.vendor ? await officialBrand(deps.shopify, shop.vendor) : null;
+  const titles = await uniqueTitles(deps.db, t, product, brand, cost);
+  // Posible repetido (mismo modelo, color, coste y proveedor que otro): a la cola de revisión y en borrador, salvo que ya
+  // estuviera activo o que en la cola se haya marcado «Está bien».
+  const duplicateReason = titles.duplicateOf && existing?.status !== "ACTIVE" && decision?.status !== "resuelto"
+    ? `Posible repetido: mismo modelo, color, coste y proveedor que el producto ${titles.duplicateOf} de MHD.` : null;
+  if (duplicateReason) { t.event("revision", "Cola de revisión", duplicateReason); reviewPending = true; }
   const baseStatus = refurbished ? "DRAFT" : existing?.status === "ACTIVE" ? "ACTIVE" : reviewPending || decision?.status === "avisar_mhd" ? "DRAFT" : "ACTIVE";
   // Freno de margen (David, 2026-12-10: sin margen = borrador hasta que MHD lo mande bien). Sin triple neto no se puede
   // saber el margen: también en borrador. Si el margen es lo único que lo deja en borrador, la vuelta de cada 30 minutos
@@ -476,10 +506,9 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // (activos, refrescados o archivados que vuelven). La dirección intermedia de Shopify no se redirige (la tienda nunca
   // ha estado abierta): solo la URL original de PrestaShop, directa a la nueva, con el resto (docs/REDIRECCIONES.md).
   const handle = shop.handle;
-  const brand = shop.vendor ? await officialBrand(deps.shopify, shop.vendor) : null;
   const input = {
-    title: brand ? withOfficialBrand(shop.title, brand) : shop.title, handle, status, vendor: shop.vendor, productType: placement.familyTitle, tags,
-    ...(category ? { category } : {}), descriptionHtml: shop.descriptionHtml, seo: brand ? { ...shop.seo, title: withOfficialBrand(shop.seo.title, brand) } : shop.seo, metafields: finalMetafields,
+    title: titles.title, handle, status, vendor: shop.vendor, productType: placement.familyTitle, tags,
+    ...(category ? { category } : {}), descriptionHtml: shop.descriptionHtml, seo: { ...shop.seo, title: titles.metaTitle }, metafields: finalMetafields,
     files: galleryFiles,
     productOptions: [{ name: "Title", values: [{ name: "Default Title" }] }],
     variants: [variant],
@@ -520,9 +549,10 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
       check(removed.metafieldsDelete.userErrors, "Shopify no borró los metacampos que ya no van");
     }
   }
-  const { error: saveError } = await deps.db.from("mhd_importer_product_runs").update({ shopify_product_id: created.id }).eq("id", runId);
+  // El motivo se guarda en la prueba: la cola de revisión (mhd_importer_review_queue) lee de ahí.
+  const { error: saveError } = await deps.db.from("mhd_importer_product_runs").update({ shopify_product_id: created.id, ...(duplicateReason ? { result: { ...product, review_reasons: [...new Set([...(product.review_reasons ?? []), duplicateReason])] } } : {}) }).eq("id", runId);
   if (saveError) throw saveError;
-  await recordUpload(deps.db, product.codigo, existing ? "actualizado" : "creado", { status: created.status, product_id: created.id, title: shop.title, fotos: photos.length, videos: videoFiles.length + videoIds.length, videosAplazados: videosDeferred, revision: reviewPending });
+  await recordUpload(deps.db, product.codigo, existing ? "actualizado" : "creado", { status: created.status, product_id: created.id, title: titles.title, fotos: photos.length, videos: videoFiles.length + videoIds.length, videosAplazados: videosDeferred, revision: reviewPending });
   // Vídeos ya en Shopify (los de producto, en la galería; los de marca, en custom.videos): fuera del almacenamiento.
   // Los aplazados por el tope se quedan hasta que los suba la tanda «solo vídeos».
   if (videos.length && !videosDeferred) await releaseVideos(deps.db, t, videos);
@@ -625,14 +655,15 @@ export async function updateShopifyTexts(deps: { db: SupabaseClient; shopify: Sh
   const productId = previous?.shopify_product_id as string | undefined;
   if (!productId) throw new Error("Este producto todavía no está en Shopify: guárdalo entero primero.");
   const brand = shop.vendor ? await officialBrand(deps.shopify, shop.vendor) : null;
+  const titles = await uniqueTitles(deps.db, noTrace, product, brand, purchaseCost(product.price?.ignored?.cost));
   const updated = await shopifyGraphql<{ productUpdate: { product: { id: string; handle: string; status: string } | null; userErrors: UserError[] } }>(deps.shopify,
-    `mutation($p: ProductUpdateInput!) { productUpdate(product: $p) { product { id handle status } userErrors { field message } } }`, { p: { id: productId, title: brand ? withOfficialBrand(shop.title, brand) : shop.title, descriptionHtml: shop.descriptionHtml, seo: brand ? { ...shop.seo, title: withOfficialBrand(shop.seo.title, brand) } : shop.seo } });
+    `mutation($p: ProductUpdateInput!) { productUpdate(product: $p) { product { id handle status } userErrors { field message } } }`, { p: { id: productId, title: titles.title, descriptionHtml: shop.descriptionHtml, seo: { ...shop.seo, title: titles.metaTitle } } });
   check(updated.productUpdate.userErrors, "Shopify no actualizó los textos");
   const textFields = ["descripcion_corta", "consejo_elvi"];
   const set = shop.metafields.filter((item) => item.namespace === "custom" && textFields.includes(item.key) && item.value !== "").map((item) => ({ ownerId: productId, ...item }));
   if (set.length) check((await shopifyGraphql<{ metafieldsSet: { userErrors: UserError[] } }>(deps.shopify, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { field message } } }`, { m: set })).metafieldsSet.userErrors, "Shopify no guardó la descripción corta o la frase de Elvi");
   const missing = textFields.filter((key) => !set.some((item) => item.key === key)).map((key) => ({ ownerId: productId, namespace: "custom", key }));
   if (missing.length) check((await shopifyGraphql<{ metafieldsDelete: { userErrors: UserError[] } }>(deps.shopify, `mutation($m: [MetafieldIdentifierInput!]!) { metafieldsDelete(metafields: $m) { userErrors { field message } } }`, { m: missing })).metafieldsDelete.userErrors, "Shopify no borró la frase de Elvi anterior");
-  await recordUpload(deps.db, run.codigo, "textos", { product_id: productId, title: shop.title, status: updated.productUpdate.product!.status });
+  await recordUpload(deps.db, run.codigo, "textos", { product_id: productId, title: titles.title, status: updated.productUpdate.product!.status });
   return { id: productId, handle: updated.productUpdate.product!.handle, status: updated.productUpdate.product!.status, textsOnly: true };
 }
