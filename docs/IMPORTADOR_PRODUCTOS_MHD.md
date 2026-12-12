@@ -195,7 +195,7 @@ de producto entre los publicados). Al subir (`titles.ts`, en `createShopifyDraft
 
 No toca lo ya publicado: esos títulos se corrigen aparte (y habrá que anotar los nuevos en `mhd_importer_titles`).
 
-**Para activarlo:** aplicar antes la migración `20261212110000_titulos_sin_repetir.sql` (crea la tabla y la rellena con
+**Activado el 2026-12-12.** Para montarlo desde cero: aplicar antes la migración `20261212105255_titulos_sin_repetir.sql` (crea la tabla y la rellena con
 lo publicado) y después desplegar. Sin la tabla, se sube sin comprobar y queda un aviso.
 
 ### Velocidad del procesado (David, 2026-10-26: «nos lo vamos a tomar muy muy en serio»)

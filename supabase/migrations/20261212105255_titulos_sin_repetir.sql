@@ -18,6 +18,7 @@ create index mhd_importer_titles_codigo_idx on public.mhd_importer_titles (codig
 
 alter table public.mhd_importer_titles enable row level security;
 create policy "Sesión: todo" on public.mhd_importer_titles for all to authenticated using (true) with check (true);
+revoke all on table public.mhd_importer_titles from anon;
 grant select, insert, update, delete on table public.mhd_importer_titles to authenticated, service_role;
 
 with plain as (
