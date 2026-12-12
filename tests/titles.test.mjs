@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claimTitles, manufacturerReference, metaWithModel, titleCandidates, titleKey } from "../src/lib/mhd-importer/titles.ts";
+import { approvedTitles, claimTitles, manufacturerReference, metaWithModel, titleCandidates, titleKey } from "../src/lib/mhd-importer/titles.ts";
 
 // Lo justo de Supabase para probar la reserva: dos tablas en memoria.
 function fakeDb(archived = []) {
@@ -112,4 +112,12 @@ test("mismo nombre y color con referencias distintas: se distinguen por la refer
   assert.equal(second.title, "Cable de red Cat6 Gembird PP6U-0.5M 0,5 m 603132");
   assert.equal(second.duplicateOf, null);
   assert.deepEqual(second.repeated, []);
+});
+
+test("un título aprobado se conserva; sin fila o sin tabla no hay ninguno", async () => {
+  const answer = (result) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => result }) }) }) });
+  assert.deepEqual(await approvedTitles(answer({ data: { title: "A - azul", meta_title: "A azul" }, error: null }), "1"), { title: "A - azul", metaTitle: "A azul" });
+  assert.equal(await approvedTitles(answer({ data: null, error: null }), "1"), null);
+  assert.equal(await approvedTitles(answer({ data: null, error: { message: "Could not find the table in the schema cache" } }), "1"), null);
+  await assert.rejects(approvedTitles(answer({ data: null, error: { message: "timeout" } }), "1"), /timeout/);
 });

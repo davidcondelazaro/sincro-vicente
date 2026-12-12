@@ -59,6 +59,17 @@ export function titleCandidates(title: string, data: { color?: string | null; re
   return [...new Set([title, withColor, withReference])];
 }
 
+// Título aprobado de una ficha (tabla mhd_importer_fixed_titles): al reescribirla o volver a subirla se conserva.
+// Para que el importador vuelva a redactarlo, borrar su fila. Sin la tabla no hay ninguno.
+export async function approvedTitles(db: SupabaseClient, codigo: string): Promise<{ title: string; metaTitle: string } | null> {
+  const { data, error } = await db.from("mhd_importer_fixed_titles").select("title,meta_title").eq("codigo", codigo).maybeSingle();
+  if (error) {
+    if (/does not exist|schema cache/i.test(error.message)) return null;
+    throw new Error(`No se pudo leer el título aprobado: ${error.message}`);
+  }
+  return data ? { title: data.title, metaTitle: data.meta_title } : null;
+}
+
 export type TitleData = { codigo: string; title: string; metaTitle: string; model: string | null; reference: string | null; color: string | null; cost: number | null; supplier: string | null };
 type Kind = "titulo" | "seo";
 type Holder = { codigo: string; model_key: string; reference_key: string; color_key: string; cost: number | null; supplier: string | null };

@@ -19,11 +19,16 @@ import { productLock } from "./locks";
 import { purchaseCost } from "./purchase-cost";
 import { hasMargin, isApproved, marginPct, type Approval } from "./margin";
 import { marginMinPct } from "./margin-brake";
-import { claimTitles, manufacturerReference, type TitleData } from "./titles";
+import { approvedTitles, claimTitles, manufacturerReference, type TitleData } from "./titles";
 
 // Título y título SEO con los que se sube (titles.ts): los que no tenga ya otro producto. Sin la tabla (migración sin
 // aplicar) se sube con los redactados y se avisa, para no parar las altas.
 async function uniqueTitles(db: SupabaseClient, trace: Trace, product: ProcessedProduct, brand: string | null, cost: number | null, mhdReference: string | null): Promise<{ title: string; metaTitle: string; duplicateOf: string | null; repeated: string[] }> {
+  const approved = await approvedTitles(db, product.codigo);
+  if (approved) {
+    await trace.step("Título aprobado", async () => approved, (result) => `Se conserva «${result.title}» · SEO «${result.metaTitle}»`);
+    return { ...approved, duplicateOf: null, repeated: [] };
+  }
   const official = (text: string) => (brand ? withOfficialBrand(text, brand) : text);
   const shop = product.shopify;
   const color = product.filters?.["filtro.color"];

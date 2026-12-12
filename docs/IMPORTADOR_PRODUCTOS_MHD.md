@@ -193,7 +193,10 @@ de producto entre los publicados). Al subir (`titles.ts`, en `createShopifyDraft
   y en la cola de revisión. «Está bien» quita la etiqueta; activarlo se hace a mano.
 - Si no hay color ni referencia del fabricante que los distinga, el nuevo entra en borrador y en la cola de revisión.
 
-No toca lo ya publicado: esos títulos se corrigen aparte (y habrá que anotar los nuevos en `mhd_importer_titles`).
+No toca lo ya publicado. El 12-12 se corrigieron aparte 879 fichas (propuesta con reglas e IA y segunda revisión);
+antes y después en `outputs/titulos-*-2026-12-12.json`. Sus títulos están en `mhd_importer_fixed_titles`: al
+reescribirlas o volver a subirlas se conservan. Para que el importador redacte uno de nuevo, borrar su fila (también
+si se deshace el cambio en la tienda).
 
 **Activado el 2026-12-12.** Para montarlo desde cero: aplicar antes la migración `20261212105255_titulos_sin_repetir.sql` (crea la tabla y la rellena con
 lo publicado) y después desplegar. Sin la tabla, se sube sin comprobar y queda un aviso.
