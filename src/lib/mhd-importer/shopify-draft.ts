@@ -19,27 +19,28 @@ import { productLock } from "./locks";
 import { purchaseCost } from "./purchase-cost";
 import { hasMargin, isApproved, marginPct, type Approval } from "./margin";
 import { marginMinPct } from "./margin-brake";
-import { claimTitles, type TitleData } from "./titles";
+import { claimTitles, manufacturerReference, type TitleData } from "./titles";
 
 // Título y título SEO con los que se sube (titles.ts): los que no tenga ya otro producto. Sin la tabla (migración sin
 // aplicar) se sube con los redactados y se avisa, para no parar las altas.
-async function uniqueTitles(db: SupabaseClient, trace: Trace, product: ProcessedProduct, brand: string | null, cost: number | null): Promise<{ title: string; metaTitle: string; duplicateOf: string | null }> {
+async function uniqueTitles(db: SupabaseClient, trace: Trace, product: ProcessedProduct, brand: string | null, cost: number | null, mhdReference: string | null): Promise<{ title: string; metaTitle: string; duplicateOf: string | null; repeated: string[] }> {
   const official = (text: string) => (brand ? withOfficialBrand(text, brand) : text);
   const shop = product.shopify;
   const color = product.filters?.["filtro.color"];
   const data: TitleData = {
     codigo: product.codigo, title: official(shop.title), metaTitle: official(shop.seo.title), model: product.model || null,
+    reference: manufacturerReference([product.sources?.icecatPartCode, mhdReference, product.model], { codigo: product.codigo, ean: product.ean }),
     color: typeof color === "string" ? color : null, cost, supplier: shop.metafields.find((item) => item.namespace === "custom" && item.key === "proveedor_codigo")?.value ?? null,
   };
   try {
     const claim = await trace.step("Títulos sin repetir", () => claimTitles(db, data), (result) => (result.title === data.title && result.metaTitle === data.metaTitle ? "sin cambios" : `«${result.title}» · SEO «${result.metaTitle}»`));
-    if (claim.repeated.length) trace.event("aviso", "Títulos sin repetir", `El título ${claim.repeated.map((kind) => (kind === "seo" ? "SEO" : "del producto")).join(" y el ")} ya lo tiene otro producto y no hay color ni modelo que los distinga.`);
+    if (claim.repeated.length) trace.event("aviso", "Títulos sin repetir", `El título ${claim.repeated.map((kind) => (kind === "seo" ? "SEO" : "del producto")).join(" y el ")} ya lo tiene otro producto y no hay color ni referencia del fabricante que los distinga.`);
     return claim;
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
     if (!/mhd_importer_titles/.test(message) || !/does not exist|schema cache/i.test(message)) throw caught;
     trace.event("aviso", "Títulos sin repetir", "Falta la tabla mhd_importer_titles (migración sin aplicar): se sube sin comprobar.");
-    return { title: data.title, metaTitle: data.metaTitle, duplicateOf: null };
+    return { title: data.title, metaTitle: data.metaTitle, duplicateOf: null, repeated: [] };
   }
 }
 
@@ -458,7 +459,7 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   // (los tachados de los archivados eran restos de PrestaShop).
   const [{ data: stockRow, error: stockError }, { data: listed, error: listedError }] = await Promise.all([
     deps.db.from("mhd_catalog_stock").select("stock").eq("codigo", product.codigo).maybeSingle(),
-    deps.db.from("mhd_catalog_products").select("pvp,triple_neto,stock,titulo,iva").eq("codigo", product.codigo).maybeSingle(),
+    deps.db.from("mhd_catalog_products").select("pvp,triple_neto,stock,titulo,iva,ref_proved").eq("codigo", product.codigo).maybeSingle(),
   ]);
   if (stockError) throw stockError;
   if (listedError) throw listedError;
@@ -483,11 +484,13 @@ export async function createShopifyDraft(deps: { db: SupabaseClient; shopify: Sh
   const refurbished = keepRefurbishedInDraft(placement.familia, placement.familyTitle, product.family.subfamilyName, listed?.titulo, shop.title);
   if (refurbished) t.event("aviso", "Estado", "Reacondicionado: se queda en borrador hasta que se decida su grado y su garantía.");
   const brand = shop.vendor ? await officialBrand(deps.shopify, shop.vendor) : null;
-  const titles = await uniqueTitles(deps.db, t, product, brand, cost);
-  // Posible repetido (mismo modelo, color, coste y proveedor que otro): a la cola de revisión y en borrador, salvo que ya
-  // estuviera activo o que en la cola se haya marcado «Está bien».
-  const duplicateReason = titles.duplicateOf && existing?.status !== "ACTIVE" && decision?.status !== "resuelto"
-    ? `Posible repetido: mismo modelo, color, coste y proveedor que el producto ${titles.duplicateOf} de MHD.` : null;
+  const titles = await uniqueTitles(deps.db, t, product, brand, cost, listed?.ref_proved ?? null);
+  // Posible repetido (mismo modelo, color, coste y proveedor que otro) o título que no hay con qué distinguir: a la cola
+  // de revisión y en borrador, salvo que ya estuviera activo o que en la cola se haya marcado «Está bien». Así no se
+  // publica ningún título repetido.
+  const titleProblem = titles.duplicateOf ? `Posible repetido: mismo modelo, color, coste y proveedor que el producto ${titles.duplicateOf} de MHD.`
+    : titles.repeated.length ? "Título repetido: no hay color ni referencia del fabricante que lo distinga." : null;
+  const duplicateReason = existing?.status !== "ACTIVE" && decision?.status !== "resuelto" ? titleProblem : null;
   if (duplicateReason) { t.event("revision", "Cola de revisión", duplicateReason); reviewPending = true; }
   const baseStatus = refurbished ? "DRAFT" : existing?.status === "ACTIVE" ? "ACTIVE" : reviewPending || decision?.status === "avisar_mhd" ? "DRAFT" : "ACTIVE";
   // Freno de margen (David, 2026-12-10: sin margen = borrador hasta que MHD lo mande bien). Sin triple neto no se puede
@@ -655,7 +658,9 @@ export async function updateShopifyTexts(deps: { db: SupabaseClient; shopify: Sh
   const productId = previous?.shopify_product_id as string | undefined;
   if (!productId) throw new Error("Este producto todavía no está en Shopify: guárdalo entero primero.");
   const brand = shop.vendor ? await officialBrand(deps.shopify, shop.vendor) : null;
-  const titles = await uniqueTitles(deps.db, noTrace, product, brand, purchaseCost(product.price?.ignored?.cost));
+  const { data: listed, error: listedError } = await deps.db.from("mhd_catalog_products").select("ref_proved").eq("codigo", product.codigo).maybeSingle();
+  if (listedError) throw listedError;
+  const titles = await uniqueTitles(deps.db, noTrace, product, brand, purchaseCost(product.price?.ignored?.cost), listed?.ref_proved ?? null);
   const updated = await shopifyGraphql<{ productUpdate: { product: { id: string; handle: string; status: string } | null; userErrors: UserError[] } }>(deps.shopify,
     `mutation($p: ProductUpdateInput!) { productUpdate(product: $p) { product { id handle status } userErrors { field message } } }`, { p: { id: productId, title: titles.title, descriptionHtml: shop.descriptionHtml, seo: { ...shop.seo, title: titles.metaTitle } } });
   check(updated.productUpdate.userErrors, "Shopify no actualizó los textos");

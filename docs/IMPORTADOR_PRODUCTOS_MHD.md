@@ -187,10 +187,11 @@ de producto entre los publicados). Al subir (`titles.ts`, en `createShopifyDraft
 
 - El título SEO lleva la referencia del modelo si la lleva el título del producto.
 - Cada título se reserva en `mhd_importer_titles`. Si ya lo tiene otro producto: se añade « - color» y, si no basta, el
-  modelo. Lo de un producto archivado queda libre. Las direcciones no cambian.
+  referencia del fabricante (Icecat, MHD o el modelo; **nunca el EAN ni el código de MHD**). Lo de un producto
+  archivado queda libre. Las direcciones no cambian.
 - Mismo título, modelo, color, coste y proveedor (si se saben los dos): **posible repetido**. El nuevo entra en borrador
   y en la cola de revisión. «Está bien» quita la etiqueta; activarlo se hace a mano.
-- Si no hay color ni modelo que los distinga, se sube repetido con un aviso en el registro.
+- Si no hay color ni referencia del fabricante que los distinga, el nuevo entra en borrador y en la cola de revisión.
 
 No toca lo ya publicado: esos títulos se corrigen aparte (y habrá que anotar los nuevos en `mhd_importer_titles`).
 

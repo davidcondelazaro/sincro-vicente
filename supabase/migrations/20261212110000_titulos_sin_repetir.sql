@@ -1,5 +1,5 @@
 -- Títulos sin repetir (David, 2026-12-12; src/lib/mhd-importer/titles.ts). El importador reserva aquí el título y el
--- título SEO de cada producto que sube; si ya lo tiene otro, añade el color o el modelo. Se rellena con lo ya publicado:
+-- título SEO de cada producto que sube; si ya lo tiene otro, añade el color o la referencia del fabricante. Se rellena con lo ya publicado:
 -- donde hoy hay varios productos con el mismo título, se lo queda el primero que se subió.
 create table public.mhd_importer_titles (
   kind text not null check (kind in ('titulo', 'seo')),
@@ -7,6 +7,7 @@ create table public.mhd_importer_titles (
   title text not null,
   codigo text not null,               -- código de MHD
   model_key text not null default '',
+  reference_key text not null default '', -- referencia del fabricante (nunca EAN ni código de MHD)
   color_key text not null default '',
   cost numeric,                       -- triple neto
   supplier text,

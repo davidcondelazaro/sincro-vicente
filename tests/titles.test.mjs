@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claimTitles, metaWithModel, titleCandidates, titleKey } from "../src/lib/mhd-importer/titles.ts";
+import { claimTitles, manufacturerReference, metaWithModel, titleCandidates, titleKey } from "../src/lib/mhd-importer/titles.ts";
 
 // Lo justo de Supabase para probar la reserva: dos tablas en memoria.
 function fakeDb(archived = []) {
@@ -31,17 +31,17 @@ function fakeDb(archived = []) {
   return { db: { from }, rows };
 }
 
-const cable = (codigo, color, extra = {}) => ({ codigo, title: "Cable de red Cat6 Gembird PP6U-0.5M 0,5 m", metaTitle: "Cable de red Cat6 0,5 m Gembird PP6U-0.5M", model: "PP6U-0.5M", color, cost: 0.5, supplier: "7", ...extra });
-const watch = (codigo, ref, color) => ({ codigo, title: `Smartwatch Apple Watch Ultra 4 ${ref} 49 mm GPS 5G`, metaTitle: "Smartwatch Apple Watch Ultra 4 49 mm GPS 5G", model: ref, color, cost: 900, supplier: "1" });
+const cable = (codigo, color, extra = {}) => ({ codigo, title: "Cable de red Cat6 Gembird PP6U-0.5M 0,5 m", metaTitle: "Cable de red Cat6 0,5 m Gembird PP6U-0.5M", model: "PP6U-0.5M", reference: "PP6U-0.5M", color, cost: 0.5, supplier: "7", ...extra });
+const watch = (codigo, ref, color) => ({ codigo, title: `Smartwatch Apple Watch Ultra 4 ${ref} 49 mm GPS 5G`, metaTitle: "Smartwatch Apple Watch Ultra 4 49 mm GPS 5G", model: ref, reference: ref, color, cost: 900, supplier: "1" });
 
 test("huella del título: sin mayúsculas, tildes ni signos", () => {
   assert.equal(titleKey("Ratón  inalámbrico, «M185» (1.000 DPI)"), "raton inalambrico m185 1 000 dpi");
 });
 
 test("el color y el modelo que ya van no se repiten", () => {
-  assert.deepEqual(titleCandidates("Silla Phoenix X negra", { color: "Negro", model: "X" }), ["Silla Phoenix X negra"]);
-  assert.deepEqual(titleCandidates("Cafetera Jata CA285", { color: "Acero inoxidable", model: "CA285" }), ["Cafetera Jata CA285", "Cafetera Jata CA285 - Acero inoxidable"]);
-  assert.deepEqual(titleCandidates("Funda Fuji", { color: "Multicolor", model: null }), ["Funda Fuji"]);
+  assert.deepEqual(titleCandidates("Silla Phoenix X negra", { color: "Negro", reference: null }), ["Silla Phoenix X negra"]);
+  assert.deepEqual(titleCandidates("Cafetera Jata CA285", { color: "Acero inoxidable", reference: "CA285" }), ["Cafetera Jata CA285", "Cafetera Jata CA285 - Acero inoxidable"]);
+  assert.deepEqual(titleCandidates("Funda Fuji", { color: "Multicolor", reference: null }), ["Funda Fuji"]);
 });
 
 test("el título SEO lleva el modelo si el del producto lo lleva", () => {
@@ -83,7 +83,7 @@ test("mismo modelo, color, coste y proveedor: posible repetido", async () => {
 
 test("sin nada que los distinga se avisa", async () => {
   const { db } = fakeDb();
-  const data = (codigo, cost) => ({ codigo, title: "Funda Fuji", metaTitle: "Funda Fuji", model: null, color: null, cost, supplier: "1" });
+  const data = (codigo, cost) => ({ codigo, title: "Funda Fuji", metaTitle: "Funda Fuji", model: null, reference: null, color: null, cost, supplier: "1" });
   await claimTitles(db, data("1", 10));
   const second = await claimTitles(db, data("2", 11));
   assert.deepEqual(second.repeated, ["titulo", "seo"]);
@@ -96,4 +96,20 @@ test("el título de un producto archivado queda libre", async () => {
   const second = await claimTitles(db, cable("2", "Azul"));
   assert.equal(second.title, "Cable de red Cat6 Gembird PP6U-0.5M 0,5 m");
   assert.equal(second.duplicateOf, null);
+});
+
+test("referencia del fabricante: nunca el EAN, el código de MHD ni un código del proveedor", () => {
+  const product = { codigo: "10138431", ean: "8437026689414" };
+  assert.equal(manufacturerReference(["8437026689414", "ICONIC PLUS 2", "10138431", "CA2032431", "DSP0000012206"], product), null);
+  assert.equal(manufacturerReference([null, "CATEGORIA 6A", "603112"], product), "603112");
+  assert.equal(manufacturerReference(["920-004513", "MK270"], product), "920-004513");
+});
+
+test("mismo nombre y color con referencias distintas: se distinguen por la referencia", async () => {
+  const { db } = fakeDb();
+  await claimTitles(db, cable("1", "Azul", { reference: "603112" }));
+  const second = await claimTitles(db, cable("2", "Azul", { reference: "603132" }));
+  assert.equal(second.title, "Cable de red Cat6 Gembird PP6U-0.5M 0,5 m 603132");
+  assert.equal(second.duplicateOf, null);
+  assert.deepEqual(second.repeated, []);
 });

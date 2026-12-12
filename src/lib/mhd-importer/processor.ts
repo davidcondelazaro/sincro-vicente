@@ -66,7 +66,7 @@ export type ProcessedProduct = {
   documents: { type: string; filename: string; url: string; sizeBytes: number | null }[];
   videos: { youtube: Record<string, string>[]; mp4: { url: string; description: string; kind: VideoKind; reason: string; filename: string; sizeBytes: number; hash: string }[] };
   price: { pvp: number | null; ignored: { pvpBefore: number | null; cost: number | null }; vat: number | null; stock: number | null };
-  sources: { mhdDetail: boolean; icecat: boolean; icecatTitle: string | null; technicalSheet: string | null };
+  sources: { mhdDetail: boolean; icecat: boolean; icecatTitle: string | null; icecatPartCode?: string | null; technicalSheet: string | null };
 };
 export type MediaFile = { role: "image" | "energy_label" | "video"; position: number; filename: string; contentType: string; width: number; height: number; bytes: Uint8Array; meta: Record<string, unknown> };
 export type ProcessResult = { status: "ok"; product: ProcessedProduct; media: MediaFile[]; warnings: string[]; review_reasons: string[]; costUsd: number; usage: Record<string, unknown> } | { status: "discarded"; reason: string; warnings: string[] };
@@ -420,7 +420,7 @@ export async function processProduct(deps: { db: SupabaseClient; config: Sources
       energyLabel: { letter: listing.letra_eficiencia?.toUpperCase() ?? null, source: label?.source ?? null, filename: labelFilename, width: label?.width ?? null, height: label?.height ?? null, eprel: eprelId },
       documents, videos: { youtube, mp4 },
       price: { pvp: listing.pvp, ignored: { pvpBefore: listing.pvp_antes, cost: listing.triple_neto ?? null }, vat: listing.iva, stock: listing.stock },
-      sources: { mhdDetail: Boolean(gathered.detail), icecat: Boolean(icecat), icecatTitle: icecat?.title ?? null, technicalSheet: technical?._source ?? null },
+      sources: { mhdDetail: Boolean(gathered.detail), icecat: Boolean(icecat), icecatTitle: icecat?.title ?? null, icecatPartCode: icecat?.partCode ?? null, technicalSheet: technical?._source ?? null },
     },
   };
 }
