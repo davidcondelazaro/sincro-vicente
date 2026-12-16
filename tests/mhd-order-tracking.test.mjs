@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { seguimientoDeShopify, accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt, pedidoAVigilar } from "../src/lib/mhd-order-tracking.ts";
+import { seguimientoDeShopify, accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaSeur, lecturaOnTimeApi, madridAIso, numeroCtt, pedidoAVigilar } from "../src/lib/mhd-order-tracking.ts";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas). Páginas inventadas con la forma de las reales.
 
@@ -164,4 +164,16 @@ test("con varios seguimientos se mira el que ya lleva el envío en Shopify (EV99
   assert.equal(seguimientoDeShopify([{ tracking_number: "030500000144" }, ontime], envio(["30500000144"]))?.tracking_number, "030500000144");
   assert.equal(seguimientoDeShopify([seur, ontime], envio([])), null);
   assert.equal(seguimientoDeShopify([seur, ontime], envio(["65080102643539", "999959141021"])), null);
+});
+
+test("SEUR: la última situación de su consulta, con la hora de Madrid (EV99429)", () => {
+  const ev99429 = { codigo_error: null, situaciones: [
+    { fecha: "2026-12-16T11:30:23Z", grupo_situacion: "ENTREGADO", descripcion_situacion: "EL ENVÍO ESTÁ ENTREGADO.", comentario_bbdd: "Se ha entregado el 16/12/2026 a las 11:30." },
+    { fecha: "2026-12-16T08:45:41Z", grupo_situacion: "EN REPARTO", descripcion_situacion: "EL ENVÍO ESTÁ EN REPARTO.", comentario_bbdd: null },
+    { fecha: "2026-12-15T18:18:24Z", grupo_situacion: "EN TRÁNSITO", descripcion_situacion: "EL ENVÍO ESTÁ EN TRÁNSITO.", comentario_bbdd: null },
+  ] };
+  assert.deepEqual(lecturaSeur(ev99429), { estado: "entregado", texto: "Se ha entregado el 16/12/2026 a las 11:30.", fecha: "2026-12-16T10:30:23.000Z", lugar: null });
+  assert.equal(lecturaSeur({ situaciones: ev99429.situaciones.slice(1) }).estado, "en_reparto");
+  assert.equal(lecturaSeur({ situaciones: [{ fecha: "2026-12-14T11:15:25Z", grupo_situacion: "EN INCIDENCIA", descripcion_situacion: "EL ENVÍO TIENE UNA INCIDENCIA." }] }).estado, "incidencia");
+  assert.equal(lecturaSeur({ codigo_error: "ERR_CNSPLI_002", situaciones: null }), null);
 });

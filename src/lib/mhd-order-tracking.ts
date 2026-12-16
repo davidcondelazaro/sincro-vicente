@@ -170,6 +170,34 @@ export async function leerCtt(numero: string, { timeoutMs = 20_000 } = {}) {
   return lecturaCtt(await respuesta.json().catch(() => null));
 }
 
+// SEUR (16-12-2026). Sus páginas (seur.com/miseur/… y seguimiento-online.do) llegan vacías o bloqueadas fuera del
+// navegador: el seguimiento lo pide la propia página a miseur/backend/consultarEnvioLTSimple (JSON, sin clave), con
+// el número tal como lo da MHD (EXPMY… o solo cifras). Las fechas llevan «Z» pero son hora de Madrid (página: «a las
+// 11:30» = 11:30:23Z). Envíos de hace semanas responden con codigo_error (ERR_CNSPLI_002): null, sin aviso.
+const SEUR_GRUPOS: Record<string, EstadoEntrega> = { "ENTREGADO": "entregado", "EN REPARTO": "en_reparto", "EN TRÁNSITO": "en_transito", "EN TRANSITO": "en_transito", "EN INCIDENCIA": "incidencia" };
+export type SituacionSeur = { fecha?: string | null; grupo_situacion?: string | null; descripcion_situacion?: string | null; comentario_bbdd?: string | null };
+export function lecturaSeur(respuesta: { codigo_error?: string | null; situaciones?: SituacionSeur[] | null } | null): LecturaEntrega | null {
+  if (!respuesta || respuesta.codigo_error) return null;
+  const situaciones = (respuesta.situaciones ?? []).flatMap((item) => {
+    const partes = item.fecha?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/);
+    return partes ? [{ item, fecha: madridAIso(Number(partes[1]), Number(partes[2]), Number(partes[3]), Number(partes[4]), Number(partes[5]), Number(partes[6])) }] : [];
+  });
+  const ultima = situaciones.sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1);
+  if (!ultima) return null;
+  const texto = (ultima.item.comentario_bbdd || ultima.item.descripcion_situacion || ultima.item.grupo_situacion || "").trim();
+  const grupo = (ultima.item.grupo_situacion ?? "").trim().toUpperCase();
+  return { estado: SEUR_GRUPOS[grupo] ?? estadoDeTexto(texto), texto, fecha: ultima.fecha, lugar: null };
+}
+export async function leerSeur(numero: string, { timeoutMs = 20_000 } = {}) {
+  const respuesta = await fetch("https://www.seur.com/miseur/backend/consultarEnvioLTSimple", {
+    method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
+    headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", Origin: "https://www.seur.com", Referer: "https://www.seur.com/miseur/mis-envios" },
+    body: JSON.stringify({ telefono: null, email: null, identificador_busqueda: numero, idioma: "es", cod_postal: "", tipo_actor: "DST", cipher: false, origen_mkt: false }),
+  });
+  if (!respuesta.ok) throw new Error(`La consulta de SEUR respondió HTTP ${respuesta.status}.`);
+  return lecturaSeur(await respuesta.json().catch(() => null));
+}
+
 // Página y API juntas: entregado si lo dice cualquiera (primero la página); si no, la página; sin página entendida, la API.
 // null: ninguna sirve (pasa a la IA).
 export function elegirLectura(pagina: LecturaEntrega | null, api: LecturaEntrega | null): { lectura: LecturaEntrega; fuente: "lectura" | "api" } | null {
