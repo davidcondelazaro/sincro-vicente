@@ -97,7 +97,10 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
         {item.cliente.email && <p className="truncate"><a href={`mailto:${item.cliente.email}`} className="text-emerald-800 hover:underline">{item.cliente.email}</a></p>}
       </div>
       <div><p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Artículos</p>
-        <ul className="mt-1 space-y-0.5 text-zinc-900">{item.articulos.map((articulo, indice) => <li key={indice}>{articulo.cantidad > 1 ? `${articulo.cantidad} × ` : ""}{articulo.titulo}</li>)}</ul>
+        <ul className="mt-1 space-y-2 text-zinc-900">{item.articulos.map((articulo, indice) => <li key={indice} className="flex items-center gap-3">
+          {articulo.foto ? <img src={articulo.foto} alt="" loading="lazy" className="size-14 shrink-0 rounded-lg border border-zinc-200 bg-white object-contain p-1" /> : <span className="size-14 shrink-0 rounded-lg border border-zinc-200 bg-zinc-50" aria-hidden="true" />}
+          <span>{articulo.cantidad > 1 ? `${articulo.cantidad} × ` : ""}{articulo.titulo}</span>
+        </li>)}</ul>
       </div>
       <div><p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">MHD</p>
         <p className="mt-1 text-zinc-900">{item.mhd ? `Pedido ${item.mhd}` : "Aún no enviado a MHD"}</p>
