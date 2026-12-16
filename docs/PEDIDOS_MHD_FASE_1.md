@@ -778,6 +778,9 @@ Pantalla **utils › Recogidas** (`/recogidas`, `src/lib/recogidas.ts`) para las
   recoger», con el aviso de Shopify al cliente (David: el aviso sale siempre).
 - **«Entregado al cliente»:** cierra la recogida en Shopify (`fulfillmentCreate`, sin
   correo). Si aún no estaba lista, antes hace lo anterior, aviso incluido.
+- **Con la tarea de entregas:** antes de leer el seguimiento de una recogida, la tarea
+  mira Shopify; si ya está lista o cerrada (por ella, a mano o desde aquí), la da por
+  hecha y deja de vigilarla: sin error, sin otro correo y sin el aviso de los 10 días.
 - **Registro:** `mhd_sync_events` (`listo_recoger` con `fuente: "tienda"` y `recogido`,
   con quién lo marcó), visibles en «Ver historial» de Pedidos MHD.
 

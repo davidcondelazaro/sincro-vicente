@@ -192,6 +192,19 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
       await orderAlert(db, { key: `pedidos:entrega:${nombre}:${createHash("sha256").update(motivo).digest("hex").slice(0, 8)}`, quietMinutes: 30 * DAY, subject: `Pedido ${nombre}: revisar la entrega`, lines: lineas ?? [`El seguimiento del pedido ${nombre} (MHD ${refMhd}) no se puede marcar solo:`, motivo, "Míralo en la página del transportista y márcalo a mano en Shopify si hace falta."] });
     };
 
+    // Recogida ya marcada en Shopify (por la tarea, a mano o desde utils › Recogidas): no se vigila más, ni se avisa a
+    // los 10 días ni por el seguimiento (16-12-2026). Si Shopify falla, se sigue como siempre.
+    if (puntoDeRecogida({ fulfillmentOrders: fila.order!.fulfillmentOrders })) {
+      let accion: ReturnType<typeof accionEnShopify> | null = null;
+      try { accion = accionEnShopify(await pedidoEnShopify(fila.order!.shopify_order_id)); } catch { accion = null; }
+      if (accion?.tipo === "ya_hecho") {
+        resultado.yaHechos.push(nombre);
+        resultado.detalle.push({ pedido: nombre, accion: accion.tipo, motivo: accion.motivo });
+        await guardar({ resultado: "ya_hecho", resultado_at: ahora.toISOString(), error: accion.motivo });
+        continue;
+      }
+    }
+
     if (momento === "caducado") {
       // Si está preparado en Shopify (solo a domicilio; en recogidas no aplica). Si Shopify falla, el aviso va sin ese dato.
       let preparado: boolean | null = null;
