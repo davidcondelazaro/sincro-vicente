@@ -188,8 +188,12 @@ export function lecturaSeur(respuesta: { codigo_error?: string | null; situacion
   const grupo = (ultima.item.grupo_situacion ?? "").trim().toUpperCase();
   return { estado: SEUR_GRUPOS[grupo] ?? estadoDeTexto(texto), texto, fecha: ultima.fecha, lugar: null };
 }
-export async function leerSeur(numero: string, { timeoutMs = 20_000 } = {}) {
-  const respuesta = await fetch("https://www.seur.com/miseur/backend/consultarEnvioLTSimple", {
+// Desde servidores (Vercel) SEUR bloquea: con SEUR_PROXY_URL y SEUR_PROXY_TOKEN se pide por el proxy de Pladisel
+// (pladisel/proxy-seur.php, IP fija), que hace la misma consulta. Sin ellas, directo.
+export async function leerSeur(numero: string, { timeoutMs = 20_000, proxyUrl = process.env.SEUR_PROXY_URL?.trim(), proxyToken = process.env.SEUR_PROXY_TOKEN?.trim() } = {}) {
+  const respuesta = proxyUrl && proxyToken
+    ? await fetch(`${proxyUrl}${proxyUrl.includes("?") ? "&" : "?"}numero=${encodeURIComponent(numero)}`, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs), headers: { "X-Proxy-Token": proxyToken, Accept: "application/json" } })
+    : await fetch("https://www.seur.com/miseur/backend/consultarEnvioLTSimple", {
     method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
     headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", Origin: "https://www.seur.com", Referer: "https://www.seur.com/miseur/mis-envios" },
     body: JSON.stringify({ telefono: null, email: null, identificador_busqueda: numero, idioma: "es", cod_postal: "", tipo_actor: "DST", cipher: false, origen_mkt: false }),
