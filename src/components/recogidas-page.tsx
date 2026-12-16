@@ -1,0 +1,152 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AppSidebar } from "@/components/app-sidebar";
+import { TiendaShell } from "@/components/tienda-shell";
+import type { Recogida } from "@/lib/recogidas";
+import { DIAS_RECOGIDOS, ETIQUETA_ESTADO, type EstadoRecogida } from "@/lib/recogidas-estado";
+
+// utils › Recogidas (src/lib/recogidas.ts): pedidos de Shopify para recoger en tienda, con dos botones.
+const ESTADO_CLASE: Record<EstadoRecogida, string> = {
+  preparacion: "bg-zinc-100 text-zinc-700 ring-zinc-500/20",
+  enviado: "bg-sky-50 text-sky-800 ring-sky-600/20",
+  en_tienda: "bg-amber-50 text-amber-900 ring-amber-600/25",
+  recogido: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
+  cancelado: "bg-red-50 text-red-800 ring-red-600/20",
+};
+const CLAVE_TIENDA = "recogidas.tienda";
+const fecha = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso)) : "—");
+const sinAcentos = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; email: string }) {
+  const router = useRouter();
+  const [recogidas, setRecogidas] = useState<Recogida[] | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [tienda, setTienda] = useState("");
+  const [buscar, setBuscar] = useState("");
+  const [enCurso, setEnCurso] = useState<string | null>(null);
+
+  const cargar = useCallback(async () => {
+    setCargando(true); setError(null);
+    try {
+      const response = await fetch("/api/recogidas", { cache: "no-store" });
+      if (response.status === 401) { router.replace("/login?next=/recogidas"); return; }
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "No se pudieron leer los pedidos.");
+      setRecogidas(body.recogidas);
+      setTienda((actual) => actual || window.localStorage.getItem(CLAVE_TIENDA) || ""); // la última elegida
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "No se pudieron leer los pedidos.");
+    } finally { setCargando(false); }
+  }, [router]);
+
+  useEffect(() => { const timer = window.setTimeout(() => void cargar(), 0); return () => window.clearTimeout(timer); }, [cargar]);
+
+  function elegirTienda(valor: string) {
+    setTienda(valor);
+    window.localStorage.setItem(CLAVE_TIENDA, valor);
+  }
+
+  async function accion(recogida: Recogida, tipo: "llegado" | "recogido") {
+    const pregunta = tipo === "llegado"
+      ? `¿Ha llegado ${recogida.pedido} a ${recogida.tienda ?? "la tienda"}?\n\nSe marcará «Listo para recoger» en Shopify y el cliente recibirá el aviso.`
+      : `¿Se ha entregado ${recogida.pedido} a ${recogida.cliente.nombre ?? "el cliente"}?${recogida.estado !== "en_tienda" ? "\n\nAntes se marcará «Listo para recoger» y el cliente recibirá ese aviso." : ""}`;
+    if (!window.confirm(pregunta)) return;
+    setEnCurso(recogida.id); setError(null); setAviso(null);
+    try {
+      const response = await fetch("/api/recogidas/accion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: recogida.id, accion: tipo }) });
+      if (response.status === 401) { router.replace("/login?next=/recogidas"); return; }
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "No se pudo guardar.");
+      setAviso(body.yaEstaba ? `${body.pedido} ya estaba así en Shopify.` : tipo === "llegado" ? `${body.pedido}: listo para recoger. Se ha avisado al cliente.` : `${body.pedido}: entregado al cliente.`);
+      await cargar();
+    } catch (caught) {
+      setError(`${recogida.pedido}: ${caught instanceof Error ? caught.message : "No se pudo guardar."}`);
+    } finally { setEnCurso(null); }
+  }
+
+  const tiendas = useMemo(() => [...new Set((recogidas ?? []).map((item) => item.tienda).filter((item): item is string => Boolean(item)))].sort(), [recogidas]);
+  const visibles = useMemo(() => {
+    const texto = sinAcentos(buscar.trim());
+    const digitos = buscar.replace(/\D/g, "");
+    return (recogidas ?? []).filter((item) => (!tienda || item.tienda === tienda) && (!texto
+      || sinAcentos([item.pedido, item.mhd, item.cliente.nombre, item.cliente.email].filter(Boolean).join(" ")).includes(texto)
+      || (digitos.length >= 3 && (item.cliente.telefono ?? "").replace(/\D/g, "").includes(digitos))));
+  }, [recogidas, tienda, buscar]);
+  const pendientes = visibles.filter((item) => item.estado !== "recogido");
+  const recogidos = visibles.filter((item) => item.estado === "recogido");
+
+  const boton = (texto: string, onClick: () => void, principal: boolean, ocupado: boolean) => <button type="button" onClick={onClick} disabled={enCurso !== null}
+    className={`h-10 cursor-pointer rounded-lg px-4 text-sm font-medium whitespace-nowrap disabled:cursor-default disabled:opacity-60 ${principal ? "bg-emerald-700 text-white hover:bg-emerald-800" : "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100"}`}>{ocupado ? "Guardando…" : texto}</button>;
+
+  const tarjeta = (item: Recogida) => <li key={item.id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <p className="text-lg font-semibold text-zinc-950">{item.pedido}</p>
+        <p className="text-sm text-zinc-500">{fecha(item.fecha)}{item.tienda ? ` · Recoger en ${item.tienda}` : ""}</p>
+      </div>
+      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${ESTADO_CLASE[item.estado]}`}>{ETIQUETA_ESTADO[item.estado]}{item.estado === "recogido" && item.recogidoAt ? ` el ${fecha(item.recogidoAt)}` : ""}</span>
+    </div>
+    <div className="mt-4 grid gap-4 text-sm sm:grid-cols-3">
+      <div><p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Cliente</p>
+        <p className="mt-1 text-zinc-900">{item.cliente.nombre ?? "—"}</p>
+        {item.cliente.telefono && <p><a href={`tel:${item.cliente.telefono.replace(/\s/g, "")}`} className="text-emerald-800 hover:underline">{item.cliente.telefono}</a></p>}
+        {item.cliente.email && <p className="truncate"><a href={`mailto:${item.cliente.email}`} className="text-emerald-800 hover:underline">{item.cliente.email}</a></p>}
+      </div>
+      <div><p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Artículos</p>
+        <ul className="mt-1 space-y-0.5 text-zinc-900">{item.articulos.map((articulo, indice) => <li key={indice}>{articulo.cantidad > 1 ? `${articulo.cantidad} × ` : ""}{articulo.titulo}</li>)}</ul>
+      </div>
+      <div><p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">MHD</p>
+        <p className="mt-1 text-zinc-900">{item.mhd ? `Pedido ${item.mhd}` : "Aún no enviado a MHD"}</p>
+        {item.facturas.map((factura) => <p key={factura.url}><a href={factura.url} target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">{factura.nombre} (PDF)</a></p>)}
+        {item.seguimiento.map((envio) => <p key={envio.numero}>{envio.url ? <a href={envio.url} target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">Seguimiento {envio.transportista ?? ""} {envio.numero}</a> : `Seguimiento ${envio.transportista ?? ""} ${envio.numero}`}</p>)}
+      </div>
+    </div>
+    {item.estado !== "recogido" && <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-100 pt-4">
+      {item.estado !== "en_tienda" && boton("Ha llegado a la tienda", () => void accion(item, "llegado"), false, false)}
+      {boton("Entregado al cliente", () => void accion(item, "recogido"), true, enCurso === item.id)}
+    </div>}
+  </li>;
+
+  const contenido = <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-10">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Recogidas en tienda</h1>
+        <p className="mt-1 text-sm text-zinc-600">Pedidos de la web para recoger en tienda.</p>
+      </div>
+      <button type="button" onClick={() => void cargar()} disabled={cargando} className="h-9 cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-default disabled:opacity-50">{cargando ? "Cargando…" : "Actualizar"}</button>
+    </div>
+
+    <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:p-5">
+      <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700 sm:w-64">Tienda
+        <select value={tienda} onChange={(event) => elegirTienda(event.target.value)} className="h-11 rounded-lg border border-zinc-300 bg-white px-3 outline-none ring-emerald-600 focus:ring-2">
+          <option value="">Todas</option>
+          {[...new Set([...tiendas, ...(tienda ? [tienda] : [])])].map((nombre) => <option key={nombre} value={nombre}>{nombre}</option>)}
+        </select>
+      </label>
+      <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium text-zinc-700">Buscar
+        <input value={buscar} onChange={(event) => setBuscar(event.target.value)} placeholder="Pedido, nombre, teléfono o email" autoComplete="off" spellCheck={false} className="h-11 rounded-lg border border-zinc-300 px-3 outline-none ring-emerald-600 focus:ring-2" />
+      </label>
+    </div>
+
+    {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {aviso && <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{aviso}</p>}
+
+    {recogidas && <>
+      <section className="mt-6" aria-live="polite">
+        <h2 className="text-base font-semibold text-zinc-900">Pendientes de recoger ({pendientes.length})</h2>
+        {pendientes.length ? <ul className="mt-3 flex flex-col gap-3">{pendientes.map(tarjeta)}</ul> : <p className="mt-2 text-sm text-zinc-600">No hay pedidos pendientes{tienda ? ` en ${tienda}` : ""}.</p>}
+      </section>
+      <section className="mt-8">
+        <h2 className="text-base font-semibold text-zinc-900">Recogidos en los últimos {DIAS_RECOGIDOS} días ({recogidos.length})</h2>
+        {recogidos.length ? <ul className="mt-3 flex flex-col gap-3">{recogidos.map(tarjeta)}</ul> : <p className="mt-2 text-sm text-zinc-600">Ninguno.</p>}
+      </section>
+    </>}
+  </main>;
+
+  if (modo === "equipo") return <div className="min-h-screen bg-zinc-50 lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]"><AppSidebar active="storePickups" userEmail={email} /><div className="pt-16 lg:pt-0">{contenido}</div></div>;
+  return <TiendaShell email={email} activa="/recogidas" titulo="Recogidas en tienda">{contenido}</TiendaShell>;
+}

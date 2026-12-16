@@ -111,7 +111,9 @@ export async function moverUnidades(item: Pick<Traslado, "id" | "origen" | "dest
   if (errores.length) throw new Error(`Pedido transferido a ${item.tienda}, pero no se pudieron mover sus unidades: ${errores.map((e) => e.message).join(" ")}`);
 }
 
-async function marcarListoParaRecoger(ids: string[], mover: Traslado[]) {
+// También lo usa utils › Recogidas (src/lib/recogidas.ts) cuando la tienda dice que ha llegado. Devuelve los pedidos de
+// preparación ya en la tienda (el traslado puede cambiar el id).
+export async function marcarListoParaRecoger(ids: string[], mover: Traslado[]) {
   const finales = new Map(ids.map((id) => [id, id]));
   for (const item of mover) finales.set(item.id, await trasladar(item));
   ids = [...finales.values()];
@@ -121,6 +123,7 @@ async function marcarListoParaRecoger(ids: string[], mover: Traslado[]) {
   );
   const errores = data.fulfillmentOrderLineItemsPreparedForPickup.userErrors;
   if (errores.length) throw new Error(errores.map((item) => item.message).join(" "));
+  return ids;
 }
 async function marcarEntregado(ids: string[], fecha: string | null) {
   for (const fulfillmentId of ids) {

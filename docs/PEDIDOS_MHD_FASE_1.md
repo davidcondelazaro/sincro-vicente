@@ -759,6 +759,28 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   En EV99345 se corrigió con la misma operación: tienda 1 en existencia, 1 comprometido,
   0 disponible; almacén 58.
 
+### Recogidas en utils (16-12-2026)
+
+Pantalla **utils › Recogidas** (`/recogidas`, `src/lib/recogidas.ts`) para las tiendas
+(misma cuenta que Facturas, `src/lib/acceso-tienda.ts`) y el equipo (menú «Tiendas»).
+
+- **Lista:** los pedidos de Shopify con recogida (`delivery_method:pick-up`, los 100
+  últimos), leídos en el momento. Por pedido: número, fecha, tienda, cliente (nombre,
+  teléfono, email), artículos, número W de MHD, facturas de MHD (las del correo al
+  cliente) y seguimiento, de `mhd_order_exports`. Selector de tienda (se recuerda en el
+  navegador) y buscador. Arriba lo pendiente; debajo lo recogido en 30 días; los
+  cancelados no salen.
+- **Estados:** En preparación (sin salir de MHD) → Enviado (MHD «Enviado» o con
+  seguimiento) → En tienda («Listo para recoger» en Shopify) → Recogido (recogida
+  cerrada con envío). `src/lib/recogidas-estado.ts`, con pruebas.
+- **«Ha llegado a la tienda»:** para cuando llega antes de que lo vea la tarea de
+  entregas. Hace lo mismo que ella: traslado a la tienda con sus unidades y «Listo para
+  recoger», con el aviso de Shopify al cliente (David: el aviso sale siempre).
+- **«Entregado al cliente»:** cierra la recogida en Shopify (`fulfillmentCreate`, sin
+  correo). Si aún no estaba lista, antes hace lo anterior, aviso incluido.
+- **Registro:** `mhd_sync_events` (`listo_recoger` con `fuente: "tienda"` y `recogido`,
+  con quién lo marcó), visibles en «Ver historial» de Pedidos MHD.
+
 ### Automatización de pedidos: decisiones (31-10-2026)
 
 Al salir a producción, David exporta a mano para ver la salida y los errores. Los

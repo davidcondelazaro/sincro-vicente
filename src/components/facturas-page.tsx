@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
+import { TiendaShell } from "@/components/tienda-shell";
 import type { Campo, Factura } from "@/lib/facturas";
 
 // Anticipos de tienda (VFP…) y sus abonos (VBP…): mismo criterio que esAnticipo de src/lib/facturas.ts.
@@ -161,15 +161,5 @@ export function FacturasPage({ modo, email }: { modo: "equipo" | "tienda"; email
 
   if (modo === "equipo") return <div className="min-h-screen bg-zinc-50 lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]"><AppSidebar active="storeInvoices" userEmail={email} /><div className="pt-16 lg:pt-0">{contenido}</div></div>;
 
-  return <div className="min-h-screen bg-zinc-50"><title>Facturas de Navision · Electrónica Vicente</title>
-    <header className="border-b border-zinc-200 bg-white">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Image src="/electronica-vicente.svg" alt="Electrónica Vicente" width={2124} height={462} priority className="h-auto w-36 sm:w-44" />
-        <div className="flex min-w-0 items-center gap-3"><span className="hidden truncate text-sm text-zinc-500 sm:inline">{email}</span>
-          <form action="/auth/logout" method="post"><button type="submit" className="h-9 cursor-pointer rounded-lg border border-zinc-300 px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100">Cerrar sesión</button></form>
-        </div>
-      </div>
-    </header>
-    {contenido}
-  </div>;
+  return <TiendaShell email={email} activa="/facturas" titulo="Facturas de Navision">{contenido}</TiendaShell>;
 }

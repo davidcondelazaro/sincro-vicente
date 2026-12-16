@@ -13,8 +13,9 @@ import { createHash, createHmac, scrypt, timingSafeEqual } from "node:crypto";
 export const TIENDA_COOKIE = "ev_tienda";
 const DURACION_S = 12 * 60 * 60;
 
-// Lo único que puede abrir la cuenta de tiendas; el resto de utils la manda a /facturas (o 403 en /api).
-export const TIENDA_PATHS = new Set(["/facturas", "/api/facturas/buscar", "/api/facturas/pdf", "/auth/logout"]);
+// Lo único que puede abrir la cuenta de tiendas: Facturas y Recogidas (16-12-2026). El resto de utils la manda a
+// /facturas (o 403 en /api).
+export const TIENDA_PATHS = new Set(["/facturas", "/api/facturas/buscar", "/api/facturas/pdf", "/recogidas", "/api/recogidas", "/api/recogidas/accion", "/auth/logout"]);
 
 export const tiendaEmail = () => (process.env.TIENDA_EMAIL || "tiendas@electronicavicente.com").trim().toLowerCase();
 
