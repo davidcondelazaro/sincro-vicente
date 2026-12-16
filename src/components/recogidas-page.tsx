@@ -22,7 +22,7 @@ const FILTROS: { value: FiltroEstado; label: string }[] = [
   { value: "preparacion", label: ETIQUETA_ESTADO.preparacion },
   { value: "enviado", label: ETIQUETA_ESTADO.enviado },
   { value: "en_tienda", label: ETIQUETA_ESTADO.en_tienda },
-  { value: "recogido", label: "Entregados" },
+  { value: "recogido", label: "Recogidos" },
   { value: "todos", label: "Todos" },
 ];
 const fecha = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso)) : "—");
@@ -64,7 +64,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
   async function accion(recogida: Recogida, tipo: "llegado" | "recogido") {
     const pregunta = tipo === "llegado"
       ? `¿Ha llegado ${recogida.pedido} a ${recogida.tienda ?? "la tienda"}?\n\nSe marcará «Listo para recoger» en Shopify y el cliente recibirá el aviso.`
-      : `¿Se ha entregado ${recogida.pedido} a ${recogida.cliente.nombre ?? "el cliente"}?${recogida.estado !== "en_tienda" ? "\n\nAntes se marcará «Listo para recoger» y el cliente recibirá ese aviso." : ""}`;
+      : `¿Ha recogido ${recogida.cliente.nombre ?? "el cliente"} el pedido ${recogida.pedido}?${recogida.estado !== "en_tienda" ? "\n\nAntes se marcará «Listo para recoger» y el cliente recibirá ese aviso." : ""}`;
     if (!window.confirm(pregunta)) return;
     setEnCurso(recogida.id); setError(null); setAviso(null);
     try {
@@ -72,7 +72,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
       if (response.status === 401) { router.replace("/login?next=/recogidas"); return; }
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "No se pudo guardar.");
-      setAviso(body.yaEstaba ? `${body.pedido} ya estaba así en Shopify.` : tipo === "llegado" ? `${body.pedido}: listo para recoger. Se ha avisado al cliente.` : `${body.pedido}: entregado al cliente.`);
+      setAviso(body.yaEstaba ? `${body.pedido} ya estaba así en Shopify.` : tipo === "llegado" ? `${body.pedido}: listo para recoger. Se ha avisado al cliente.` : `${body.pedido}: recogido por el cliente.`);
       await cargar();
     } catch (caught) {
       setError(`${recogida.pedido}: ${caught instanceof Error ? caught.message : "No se pudo guardar."}`);
@@ -135,7 +135,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
     </div>
     {item.estado !== "recogido" && <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-100 pt-4">
       {item.estado !== "en_tienda" && boton("Ha llegado a la tienda", () => void accion(item, "llegado"), false, false)}
-      {boton("Entregado al cliente", () => void accion(item, "recogido"), true, enCurso === item.id)}
+      {boton("Recogido por el cliente", () => void accion(item, "recogido"), true, enCurso === item.id)}
     </div>}
   </li>;
 

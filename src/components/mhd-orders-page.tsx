@@ -174,7 +174,7 @@ function eventoTexto({ kind, detail }: OrderEvent) {
     case "entregado": return `Entregado según ${d.transportista ?? "el transportista"}${d.fecha ? ` el ${date(String(d.fecha))}` : ""} · evento «Entregado» en Shopify${d.fuente === "ia" ? " (leído con IA)" : d.fuente === "api" ? " (según la API del transportista)" : ""}`;
     case "listo_recoger": if (d.fuente === "tienda") return `Llegado a ${d.tienda ?? "la tienda"} (marcado por ${d.quien ?? "la tienda"} en utils › Recogidas) · «Listo para recoger» en Shopify, aviso al cliente`;
       return `Llegado a la tienda${d.fecha ? ` el ${date(String(d.fecha))}` : ""} · «Listo para recoger» en Shopify, aviso al cliente${d.fuente === "ia" ? " (leído con IA)" : d.fuente === "api" ? " (según la API del transportista)" : ""}`;
-    case "recogido": return `Entregado al cliente en ${d.tienda ?? "la tienda"} (marcado por ${d.quien ?? "—"} en utils › Recogidas)`;
+    case "recogido": return `Recogido por el cliente en ${d.tienda ?? "la tienda"} (marcado por ${d.quien ?? "—"} en utils › Recogidas)`;
     case "entrega_revisar": return `Entrega a revisar: ${d.motivo ?? ""}`;
     case "error": return `Error (${d.proceso ?? "proceso"}): ${d.texto ?? ""}`;
     default: return kind;

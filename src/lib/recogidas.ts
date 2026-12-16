@@ -9,7 +9,7 @@ import { estadoRecogida, seMuestra, type EstadoRecogida } from "@/lib/recogidas-
 // utils › Recogidas (David, 16-12-2026): pedidos de Shopify para recoger en tienda, para las tiendas y el equipo.
 // Shopify se lee en el momento (estado, cliente, artículos, tienda); de la base salen el número, el seguimiento y las
 // facturas de MHD (mhd_order_exports, que rellena la lectura de estados). La tienda puede marcar «Ha llegado a la
-// tienda» y «Entregado al cliente» (accionRecogida). Ver docs/PEDIDOS_MHD_FASE_1.md › Recogidas en utils.
+// tienda» y «Recogido por el cliente» (accionRecogida). Ver docs/PEDIDOS_MHD_FASE_1.md › Recogidas en utils.
 
 export type Recogida = {
   id: string; pedido: string; fecha: string; estado: EstadoRecogida; recogidoAt: string | null;
@@ -98,7 +98,7 @@ export type ResultadoAccion = { ok: true; pedido: string; yaEstaba: boolean } | 
 // Botones de la tienda (David, 16-12-2026). Pulsarlos dos veces no hace nada la segunda.
 // - «Ha llegado a la tienda» (llegado): pasa el pedido a la tienda que eligió el cliente, con sus unidades, y lo marca
 //   «Listo para recoger»; Shopify manda el aviso al cliente. Lo mismo que hace la tarea de entregas.
-// - «Entregado al cliente» (recogido): si aún no estaba listo, primero lo anterior (con su aviso, también: David,
+// - «Recogido por el cliente» (recogido): si aún no estaba listo, primero lo anterior (con su aviso, también: David,
 //   16-12-2026); luego cierra la recogida en Shopify, sin más correos.
 export async function accionRecogida(db: SupabaseClient, pedidoId: string, accion: AccionRecogida, quien: { email: string; tipo: string }): Promise<ResultadoAccion> {
   const data = await shopify<{ order: { name: string; cancelledAt: string | null; fulfillmentOrders: { nodes: FoShopify[] } } | null }>(

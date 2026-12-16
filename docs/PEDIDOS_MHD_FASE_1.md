@@ -772,11 +772,11 @@ Pantalla **utils › Recogidas** (`/recogidas`, `src/lib/recogidas.ts`) para las
   buscador y páginas de 10. Los cancelados no salen.
 - **Estados:** En preparación (sin salir de MHD) → Enviado (MHD «Enviado» o con
   seguimiento) → En tienda («Listo para recoger» en Shopify) → Recogido (recogida
-  cerrada con envío; en pantalla, «Entregado»). `src/lib/recogidas-estado.ts`, con pruebas.
+  cerrada con envío). `src/lib/recogidas-estado.ts`, con pruebas.
 - **«Ha llegado a la tienda»:** para cuando llega antes de que lo vea la tarea de
   entregas. Hace lo mismo que ella: traslado a la tienda con sus unidades y «Listo para
   recoger», con el aviso de Shopify al cliente (David: el aviso sale siempre).
-- **«Entregado al cliente»:** cierra la recogida en Shopify (`fulfillmentCreate`, sin
+- **«Recogido por el cliente»:** cierra la recogida en Shopify (`fulfillmentCreate`, sin
   correo). Si aún no estaba lista, antes hace lo anterior, aviso incluido.
 - **Con la tarea de entregas:** antes de leer el seguimiento de una recogida, la tarea
   mira Shopify; si ya está lista o cerrada (por ella, a mano o desde aquí), la da por
