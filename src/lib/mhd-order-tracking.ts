@@ -195,7 +195,12 @@ export async function leerSeur(numero: string, { timeoutMs = 20_000 } = {}) {
     body: JSON.stringify({ telefono: null, email: null, identificador_busqueda: numero, idioma: "es", cod_postal: "", tipo_actor: "DST", cipher: false, origen_mkt: false }),
   });
   if (!respuesta.ok) throw new Error(`La consulta de SEUR respondió HTTP ${respuesta.status}.`);
-  return lecturaSeur(await respuesta.json().catch(() => null));
+  // Fuera del navegador SEUR puede contestar 200 con su página de bloqueo (Incapsula) en vez del JSON: eso es un error,
+  // no «sin datos», para que salte el aviso
+  const texto = await respuesta.text();
+  let cuerpo: Parameters<typeof lecturaSeur>[0];
+  try { cuerpo = JSON.parse(texto); } catch { throw new Error(`SEUR no ha devuelto datos (¿bloqueo?): «${texto.replace(/\s+/g, " ").slice(0, 120)}».`); }
+  return lecturaSeur(cuerpo);
 }
 
 // Página y API juntas: entregado si lo dice cualquiera (primero la página); si no, la página; sin página entendida, la API.
