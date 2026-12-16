@@ -5,7 +5,7 @@ export type Seguimiento = { carrier_name?: string | null; tracking_number?: stri
 export type DecisionEnvio =
   | { accion: "marcar"; company: string | null; number: string; url: string | null }
   | { accion: "revisar"; motivo: string }
-  | { accion: "esperar" };
+  | { accion: "esperar"; sinSeguimiento?: true };
 
 // Enviado (10), En tránsito (11) o Finalizado (12)
 const ESTADOS_ENVIADOS = new Set([10, 11, 12]);
@@ -21,12 +21,23 @@ export function decidirEnvio(idEstado: number | null | undefined, estado: string
   if (/cancel/i.test(estado ?? "")) return { accion: "esperar" };
   const enviado = enviadoEnMhd(idEstado, estado);
   if (!enviado && !numeros.length) return { accion: "esperar" };
-  if (!numeros.length) return { accion: "revisar", motivo: `MHD lo da por «${estado ?? "enviado"}» sin número de seguimiento.` };
+  // 16-12-2026: «Enviado» sin número no es un fallo; se espera y se vuelve a mirar en cada lectura hasta que llegue
+  if (!numeros.length) return { accion: "esperar", sinSeguimiento: true };
   if (numeros.length > 1) return { accion: "revisar", motivo: `MHD${enviado ? "" : ` (aún en «${estado ?? "sin estado"}»)`} da ${numeros.length} seguimientos (${numeros.map((item) => item.tracking_number!.trim()).join(", ")}): puede ser un envío en partes.` };
   const [unico] = numeros;
   const url = unico.carrier_url?.trim() && /^https?:\/\//i.test(unico.carrier_url.trim()) ? unico.carrier_url.trim() : null;
   return { accion: "marcar", company: unico.carrier_name?.trim() || null, number: unico.tracking_number!.trim(), url };
 }
+
+// Aviso de «Enviado» sin número: solo si pasan estas horas desde el último cambio de estado en MHD
+export const HORAS_AVISO_SIN_SEGUIMIENTO = 24;
+export function avisarSinSeguimiento(desde: string | null | undefined, ahora: Date, horas = HORAS_AVISO_SIN_SEGUIMIENTO) {
+  if (!desde) return false;
+  const inicio = new Date(desde).getTime();
+  return !Number.isNaN(inicio) && ahora.getTime() - inicio >= horas * 3_600_000;
+}
+// Avisos «a revisar» antiguos por falta de número (antes del 16-12-2026): ya no cierran el pedido
+export const esEsperaDeSeguimiento = (motivo: string | null | undefined) => /sin número de seguimiento/i.test(motivo ?? "");
 
 // Exportación automática: solo pedidos listos, creados después del corte y con el margen cumplido desde el pago
 // (en ese margen es cuando más se cancela o corrige, y en MHD ya no se puede).

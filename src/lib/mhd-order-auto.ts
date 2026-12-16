@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendAlert } from "@/lib/mhd-importer/alerts";
-import { decidirEnvio, enHorarioLaboral, listoParaExportarAuto, type Seguimiento } from "@/lib/mhd-order-auto-rules";
+import { avisarSinSeguimiento, decidirEnvio, enHorarioLaboral, esEsperaDeSeguimiento, HORAS_AVISO_SIN_SEGUIMIENTO, listoParaExportarAuto, type Seguimiento } from "@/lib/mhd-order-auto-rules";
 import { logOrderEvent } from "@/lib/mhd-order-events";
 import { exportMhdOrder } from "@/lib/mhd-order-export";
 import { fulfillShopifyOrder } from "@/lib/mhd-order-fulfill";
@@ -106,20 +106,24 @@ export async function tareaPedidos(db: SupabaseClient, now = new Date()) {
   return { traidos: fetched, pendientes: pending.length, exportados: exported, avisados: late.length, errors };
 }
 
-type ShippedRow = { id: string; mhd_order_id: number; mhd_status: string | null; mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: Seguimiento[]; pedido_en_shopify?: { numero?: string | null } | null } | null; order: { id: string; shopify_order_name: string; fulfillment_status: string | null; cancelled_at: string | null; source_payload: PedidoConEntrega | null } | null };
+type ShippedRow = { id: string; mhd_order_id: number; mhd_status: string | null; mhd_status_updated_at: string | null; mhd_status_payload: { id_estado_cliente?: number | null; estado_cliente?: string | null; seguimiento?: Seguimiento[]; pedido_en_shopify?: { numero?: string | null } | null } | null; order: { id: string; shopify_order_name: string; fulfillment_status: string | null; cancelled_at: string | null; source_payload: PedidoConEntrega | null } | null };
 
 // Marca en Shopify, con aviso al cliente, los pedidos que MHD da por enviados o de los que ya da el seguimiento aunque
-// siga en «Procesado» (9-12-2026). Cada pedido se intenta una vez: un fallo
-// o un caso a revisar queda en el registro y avisa, y no se repite (se resuelve a mano con «Marcar enviado en Shopify»).
+// siga en «Procesado» (9-12-2026). «Enviado» sin número no cierra nada (16-12-2026): se vuelve a mirar en cada lectura
+// y se marca en cuanto llega el número; si pasan HORAS_AVISO_SIN_SEGUIMIENTO sin él, un aviso. Un fallo de Shopify
+// o un caso a revisar (varios seguimientos) queda en el registro y avisa, y no se repite (a mano con «Marcar enviado en Shopify»).
+// Si Shopify ya lo tiene enviado, se anota sin error ni correo.
 async function autoFulfill(db: SupabaseClient) {
   const { data, error } = await db.from("mhd_order_exports")
-    .select("id,mhd_order_id,mhd_status,mhd_status_payload,order:shopify_mhd_orders(id,shopify_order_name,fulfillment_status,cancelled_at,source_payload)")
+    .select("id,mhd_order_id,mhd_status,mhd_status_updated_at,mhd_status_payload,order:shopify_mhd_orders(id,shopify_order_name,fulfillment_status,cancelled_at,source_payload)")
     .eq("status", "exported").not("mhd_order_id", "is", null);
   if (error) throw new Error(`No se pudieron leer los pedidos exportados: ${error.message}`);
   const rows = ((data ?? []) as unknown as ShippedRow[]).filter((row) => row.order && !row.order.cancelled_at && row.order.fulfillment_status !== "FULFILLED");
   const names = rows.map((row) => row.order!.shopify_order_name);
-  const { data: done } = names.length ? await db.from("mhd_sync_events").select("codigo").eq("sync", "pedidos").in("kind", ["enviado", "envio_fallido", "envio_revisar"]).in("codigo", names) : { data: [] };
-  const attempted = new Set((done ?? []).map((row) => row.codigo as string));
+  const { data: done } = names.length ? await db.from("mhd_sync_events").select("codigo,kind,detail").eq("sync", "pedidos").in("kind", ["enviado", "envio_fallido", "envio_revisar"]).in("codigo", names) : { data: [] };
+  const attempted = new Set(((done ?? []) as { codigo: string; kind: string; detail: { motivo?: string } | null }[])
+    .filter((row) => !(row.kind === "envio_revisar" && esEsperaDeSeguimiento(row.detail?.motivo))).map((row) => row.codigo));
+  const ahora = new Date();
   const result = { marcados: [] as string[], revisar: [] as string[], fallidos: [] as string[] };
 
   for (const row of rows) {
@@ -128,7 +132,10 @@ async function autoFulfill(db: SupabaseClient) {
     if (attempted.has(name)) continue;
     if (order.source_payload && puntoDeRecogida(order.source_payload)) continue; // recogida en tienda: a mano
     const decision = decidirEnvio(row.mhd_status_payload?.id_estado_cliente, row.mhd_status_payload?.estado_cliente ?? row.mhd_status, row.mhd_status_payload?.seguimiento ?? []);
-    if (decision.accion === "esperar") continue;
+    if (decision.accion === "esperar") {
+      if (decision.sinSeguimiento && avisarSinSeguimiento(row.mhd_status_updated_at, ahora)) await orderAlert(db, { key: `pedidos:envio-sin-seguimiento:${name}`, quietMinutes: 30 * DAY, subject: `Pedido ${name}: enviado en MHD y sin seguimiento`, lines: [`MHD da el pedido ${name} (MHD ${row.mhd_status_payload?.pedido_en_shopify?.numero ?? `#${row.mhd_order_id}`}) por «${row.mhd_status_payload?.estado_cliente ?? row.mhd_status ?? "Enviado"}» desde hace más de ${HORAS_AVISO_SIN_SEGUIMIENTO} h y aún no da número de seguimiento.`, "Se marcará solo en Shopify cuando llegue el número. Si tarda, pídeselo a MHD."] });
+      continue;
+    }
     if (decision.accion === "revisar") {
       result.revisar.push(name);
       await logOrderEvent(db, "envio_revisar", { pedido: name, mhd: row.mhd_order_id, motivo: decision.motivo }, name);
