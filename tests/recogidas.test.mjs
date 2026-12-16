@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { estadoRecogida, seMuestra } from "../src/lib/recogidas-estado.ts";
+import { estadoRecogida, pasaFiltro, seMuestra } from "../src/lib/recogidas-estado.ts";
 
 // utils › Recogidas (src/lib/recogidas.ts). Estados como los de los pedidos reales de diciembre de 2026.
 const base = { cancelado: false, envioHecho: false, enviadoMhd: false, conSeguimiento: false };
@@ -23,9 +23,12 @@ test("cancelados o cerrados sin envío no salen", () => {
   assert.equal(seMuestra("cancelado", null), false);
 });
 
-test("recogidos: solo los de los últimos 30 días", () => {
-  const ahora = new Date("2026-12-16T12:00:00Z");
-  assert.equal(seMuestra("recogido", "2026-11-24T19:41:45Z", ahora), true);
-  assert.equal(seMuestra("recogido", "2026-11-10T10:00:00Z", ahora), false);
-  assert.equal(seMuestra("en_tienda", null, ahora), true);
+test("filtro de estado: por defecto lo pendiente, sin recogidos", () => {
+  assert.equal(seMuestra("recogido"), true);
+  assert.equal(pasaFiltro("recogido", "pendientes"), false);
+  assert.equal(pasaFiltro("en_tienda", "pendientes"), true);
+  assert.equal(pasaFiltro("preparacion", "pendientes"), true);
+  assert.equal(pasaFiltro("recogido", "recogido"), true);
+  assert.equal(pasaFiltro("enviado", "recogido"), false);
+  assert.equal(pasaFiltro("recogido", "todos"), true);
 });

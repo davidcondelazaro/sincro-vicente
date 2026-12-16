@@ -45,7 +45,7 @@ const PEDIDOS = `query Recogidas { orders(first: 100, sortKey: CREATED_AT, rever
   fulfillments(first: 10) { status createdAt }
 } } }`;
 
-export async function listarRecogidas(db: SupabaseClient, ahora = new Date()): Promise<Recogida[]> {
+export async function listarRecogidas(db: SupabaseClient): Promise<Recogida[]> {
   const data = await shopify<{ orders: { nodes: PedidoShopify[] } }>(PEDIDOS, {});
   const pedidos = data.orders.nodes;
   const ids = pedidos.map((pedido) => pedido.id);
@@ -71,7 +71,7 @@ export async function listarRecogidas(db: SupabaseClient, ahora = new Date()): P
       enviadoMhd: mhd?.status === "exported" && enviadoEnMhd(mhd.id_estado, mhd.estado ?? mhd.mhd_status), conSeguimiento: seguimiento.length > 0,
     });
     const recogidoAt = estado === "recogido" ? hechos.at(-1) ?? null : null;
-    if (!seMuestra(estado, recogidoAt, ahora)) return [];
+    if (!seMuestra(estado)) return [];
     const exportado = mhd?.status === "exported" ? mhd : null;
     return [{
       id: pedido.id, pedido: pedido.name, fecha: pedido.createdAt, estado, recogidoAt,

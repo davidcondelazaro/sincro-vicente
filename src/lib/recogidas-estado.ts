@@ -30,11 +30,15 @@ export function estadoRecogida(input: {
   return input.enviadoMhd || input.conSeguimiento ? "enviado" : "preparacion";
 }
 
-// Recogidos que siguen en pantalla: los de los últimos 30 días.
-export const DIAS_RECOGIDOS = 30;
-export function seMuestra(estado: EstadoRecogida, recogidoAt: string | null, ahora = new Date()) {
-  if (estado === "cancelado") return false;
-  if (estado !== "recogido") return true;
-  const fecha = recogidoAt ? Date.parse(recogidoAt) : NaN;
-  return Number.isFinite(fecha) && ahora.getTime() - fecha <= DIAS_RECOGIDOS * 86_400_000;
+// Los cancelados no salen; los recogidos solo si se eligen en el filtro de estado (David, 16-12-2026).
+export function seMuestra(estado: EstadoRecogida) {
+  return estado !== "cancelado";
+}
+
+// Filtro de estado de la pantalla: por defecto, lo pendiente.
+export type FiltroEstado = "pendientes" | "todos" | Exclude<EstadoRecogida, "cancelado">;
+export function pasaFiltro(estado: EstadoRecogida, filtro: FiltroEstado) {
+  if (filtro === "todos") return true;
+  if (filtro === "pendientes") return estado !== "recogido";
+  return estado === filtro;
 }

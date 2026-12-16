@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { TiendaShell } from "@/components/tienda-shell";
 import type { Recogida } from "@/lib/recogidas";
-import { DIAS_RECOGIDOS, ETIQUETA_ESTADO, type EstadoRecogida } from "@/lib/recogidas-estado";
+import { ETIQUETA_ESTADO, pasaFiltro, type EstadoRecogida, type FiltroEstado } from "@/lib/recogidas-estado";
 
 // utils › Recogidas (src/lib/recogidas.ts): pedidos de Shopify para recoger en tienda, con dos botones.
 const ESTADO_CLASE: Record<EstadoRecogida, string> = {
@@ -16,6 +16,15 @@ const ESTADO_CLASE: Record<EstadoRecogida, string> = {
   cancelado: "bg-red-50 text-red-800 ring-red-600/20",
 };
 const CLAVE_TIENDA = "recogidas.tienda";
+const POR_PAGINA = 10;
+const FILTROS: { value: FiltroEstado; label: string }[] = [
+  { value: "pendientes", label: "Pendientes de recoger" },
+  { value: "preparacion", label: ETIQUETA_ESTADO.preparacion },
+  { value: "enviado", label: ETIQUETA_ESTADO.enviado },
+  { value: "en_tienda", label: ETIQUETA_ESTADO.en_tienda },
+  { value: "recogido", label: "Recogidos" },
+  { value: "todos", label: "Todos" },
+];
 const fecha = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso)) : "—");
 const sinAcentos = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -27,6 +36,8 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
   const [aviso, setAviso] = useState<string | null>(null);
   const [tienda, setTienda] = useState("");
   const [buscar, setBuscar] = useState("");
+  const [filtro, setFiltro] = useState<FiltroEstado>("pendientes");
+  const [pagina, setPagina] = useState(0);
   const [enCurso, setEnCurso] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
@@ -46,7 +57,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
   useEffect(() => { const timer = window.setTimeout(() => void cargar(), 0); return () => window.clearTimeout(timer); }, [cargar]);
 
   function elegirTienda(valor: string) {
-    setTienda(valor);
+    setTienda(valor); setPagina(0);
     window.localStorage.setItem(CLAVE_TIENDA, valor);
   }
 
@@ -72,12 +83,14 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
   const visibles = useMemo(() => {
     const texto = sinAcentos(buscar.trim());
     const digitos = buscar.replace(/\D/g, "");
-    return (recogidas ?? []).filter((item) => (!tienda || item.tienda === tienda) && (!texto
+    return (recogidas ?? []).filter((item) => (!tienda || item.tienda === tienda) && pasaFiltro(item.estado, filtro) && (!texto
       || sinAcentos([item.pedido, item.mhd, item.cliente.nombre, item.cliente.email].filter(Boolean).join(" ")).includes(texto)
       || (digitos.length >= 3 && (item.cliente.telefono ?? "").replace(/\D/g, "").includes(digitos))));
-  }, [recogidas, tienda, buscar]);
-  const pendientes = visibles.filter((item) => item.estado !== "recogido");
-  const recogidos = visibles.filter((item) => item.estado === "recogido");
+  }, [recogidas, tienda, filtro, buscar]);
+  const paginas = Math.max(1, Math.ceil(visibles.length / POR_PAGINA));
+  const actual = Math.min(pagina, paginas - 1);
+  const enPagina = visibles.slice(actual * POR_PAGINA, (actual + 1) * POR_PAGINA);
+  const irA = (numero: number) => { setPagina(numero); window.scrollTo({ top: 0 }); };
 
   const boton = (texto: string, onClick: () => void, principal: boolean, ocupado: boolean) => <button type="button" onClick={onClick} disabled={enCurso !== null}
     className={`h-10 cursor-pointer rounded-lg px-4 text-sm font-medium whitespace-nowrap disabled:cursor-default disabled:opacity-60 ${principal ? "bg-emerald-700 text-white hover:bg-emerald-800" : "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100"}`}>{ocupado ? "Guardando…" : texto}</button>;
@@ -136,24 +149,31 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
           {[...new Set([...tiendas, ...(tienda ? [tienda] : [])])].map((nombre) => <option key={nombre} value={nombre}>{nombre}</option>)}
         </select>
       </label>
+      <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700 sm:w-56">Estado
+        <select value={filtro} onChange={(event) => { setFiltro(event.target.value as FiltroEstado); setPagina(0); }} className="h-11 rounded-lg border border-zinc-300 bg-white px-3 outline-none ring-emerald-600 focus:ring-2">
+          {FILTROS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+      </label>
       <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium text-zinc-700">Buscar
-        <input value={buscar} onChange={(event) => setBuscar(event.target.value)} placeholder="Pedido, nombre, teléfono o email" autoComplete="off" spellCheck={false} className="h-11 rounded-lg border border-zinc-300 px-3 outline-none ring-emerald-600 focus:ring-2" />
+        <input value={buscar} onChange={(event) => { setBuscar(event.target.value); setPagina(0); }} placeholder="Pedido, nombre, teléfono o email" autoComplete="off" spellCheck={false} className="h-11 rounded-lg border border-zinc-300 px-3 outline-none ring-emerald-600 focus:ring-2" />
       </label>
     </div>
 
     {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {aviso && <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{aviso}</p>}
 
-    {recogidas && <>
-      <section className="mt-6" aria-live="polite">
-        <h2 className="text-base font-semibold text-zinc-900">Pendientes de recoger ({pendientes.length})</h2>
-        {pendientes.length ? <ul className="mt-3 flex flex-col gap-3">{pendientes.map(tarjeta)}</ul> : <p className="mt-2 text-sm text-zinc-600">No hay pedidos pendientes{tienda ? ` en ${tienda}` : ""}.</p>}
-      </section>
-      <section className="mt-8">
-        <h2 className="text-base font-semibold text-zinc-900">Recogidos en los últimos {DIAS_RECOGIDOS} días ({recogidos.length})</h2>
-        {recogidos.length ? <ul className="mt-3 flex flex-col gap-3">{recogidos.map(tarjeta)}</ul> : <p className="mt-2 text-sm text-zinc-600">Ninguno.</p>}
-      </section>
-    </>}
+    {recogidas && <section className="mt-6" aria-live="polite">
+      <p className="text-sm text-zinc-600">{visibles.length === 0 ? `No hay pedidos${filtro === "pendientes" ? " pendientes" : ""}${tienda ? ` en ${tienda}` : ""}.` : `${visibles.length} ${visibles.length === 1 ? "pedido" : "pedidos"}.`}</p>
+      {enPagina.length > 0 && <ul className="mt-3 flex flex-col gap-3">{enPagina.map(tarjeta)}</ul>}
+      {paginas > 1 && <nav className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-600" aria-label="Páginas">
+        <span>{actual * POR_PAGINA + 1}–{Math.min((actual + 1) * POR_PAGINA, visibles.length)} de {visibles.length}</span>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => irA(actual - 1)} disabled={actual === 0} className="h-9 cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-default disabled:opacity-40">Anterior</button>
+          <span className="tabular-nums">Página {actual + 1} de {paginas}</span>
+          <button type="button" onClick={() => irA(actual + 1)} disabled={actual >= paginas - 1} className="h-9 cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-default disabled:opacity-40">Siguiente</button>
+        </div>
+      </nav>}
+    </section>}
   </main>;
 
   if (modo === "equipo") return <div className="min-h-screen bg-zinc-50 lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]"><AppSidebar active="storePickups" userEmail={email} /><div className="pt-16 lg:pt-0">{contenido}</div></div>;

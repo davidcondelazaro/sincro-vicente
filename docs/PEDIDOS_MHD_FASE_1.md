@@ -766,10 +766,10 @@ Pantalla **utils › Recogidas** (`/recogidas`, `src/lib/recogidas.ts`) para las
 
 - **Lista:** los pedidos de Shopify con recogida (`delivery_method:pick-up`, los 100
   últimos), leídos en el momento. Por pedido: número, fecha, tienda, cliente (nombre,
-  teléfono, email), artículos, número W de MHD, facturas de MHD (las del correo al
-  cliente) y seguimiento, de `mhd_order_exports`. Selector de tienda (se recuerda en el
-  navegador) y buscador. Arriba lo pendiente; debajo lo recogido en 30 días; los
-  cancelados no salen.
+  teléfono, email), artículos con su foto, número W de MHD, facturas de MHD (las del
+  correo al cliente) y seguimiento, de `mhd_order_exports`. Filtros de tienda (se
+  recuerda en el navegador) y de estado (por defecto, lo pendiente: sin recogidos),
+  buscador y páginas de 10. Los cancelados no salen.
 - **Estados:** En preparación (sin salir de MHD) → Enviado (MHD «Enviado» o con
   seguimiento) → En tienda («Listo para recoger» en Shopify) → Recogido (recogida
   cerrada con envío). `src/lib/recogidas-estado.ts`, con pruebas.
