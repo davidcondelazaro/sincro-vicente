@@ -784,6 +784,30 @@ Pantalla **utils › Recogidas** (`/recogidas`, `src/lib/recogidas.ts`) para las
 - **Registro:** `mhd_sync_events` (`listo_recoger` con `fuente: "tienda"` y `recogido`,
   con quién lo marcó), visibles en «Ver historial» de Pedidos MHD.
 
+### Pendientes de utils › Pedidos MHD (15 y 16-12-2026)
+
+Apuntados el 15-12 por error en `theme-enterprise-vicente/docs/PENDIENTES.md`; pasados aquí el 16-12. Para el 17-12.
+
+- [ ] **Número W de MHD en cada pedido** (p. ej. EV99422 = `W261214065326`). Está en
+  `mhd_order_exports.mhd_status_payload.pedido_en_shopify.numero` y en Shopify (`mhd.pedido_enlace`). Pregunta de David
+  (16-12): **¿por qué solo sale en los pedidos nuevos?** Mirarlo antes de nada (el 15-12 los 85 pedidos de MHD tenían W
+  en la base).
+- [ ] **Buscador de texto en la lista**: número W, EV…, correo, nombre del cliente, teléfono, seguimiento, id de MHD.
+  Decidir qué campos y si busca en lo cargado o en toda la base. Los pedidos antiguos de PrestaShop (`PS-4-…`) no están
+  en sincro.
+- [ ] **Estado «Pendiente de tracking»** en el filtro: MHD lo da por Enviado, En tránsito o Finalizado y no hay
+  seguimiento, o está enviado en Shopify sin número. Recogidas fuera.
+- [ ] **Repaso general de la pantalla** (se hizo con Codex): hacerlo junto con lo anterior, para no tocar dos veces
+  `src/components/mhd-orders-page.tsx`.
+
+Hecho el 16-12 de lo apuntado el 15-12: el envío automático ya no descarta «Enviado» sin número (reintenta y avisa a las
+24 h) y la lectura de entregas mira hasta 30 días (antes 10). Además: formato nuevo del seguimiento de MHD, varios
+seguimientos (se sigue el que ya lleva Shopify) y SEUR leído por su consulta directa.
+
+Lección del 15-12 (EV99359): se marcó «Entregado» a mano sin prueba de entrega y Shopify mandó al cliente el correo de
+«envío entregado». Antes de marcar «Entregado» a mano, comprobar la entrega y avisar de que sale ese correo. Se dejó
+como está por decisión de David.
+
 ### Automatización de pedidos: decisiones (31-10-2026)
 
 Al salir a producción, David exporta a mano para ver la salida y los errores. Los
