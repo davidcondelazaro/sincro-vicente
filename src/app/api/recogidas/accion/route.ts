@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 const ACCIONES: AccionRecogida[] = ["llegado", "recogido"];
 
-// Botones de utils › Recogidas (src/lib/recogidas.ts): «Ha llegado a la tienda» y «Entregado al cliente».
+// Botones de utils › Recogidas (src/lib/recogidas.ts): «Ha llegado a la tienda» y «Recogido por el cliente».
 export async function POST(request: Request) {
   const usuario = await facturasUsuario();
   if (!usuario) return Response.json({ error: "Necesitas iniciar sesión." }, { status: 401, headers: sinCache });

@@ -17,7 +17,7 @@ export type OrderEventKind =
   | "listo_recoger"      // { pedido, mhd, transportista, seguimiento, fecha, fuente }: «Listo para recoger» en Shopify
                          // (desde utils › Recogidas: { pedido, tienda, quien, tipo, fuente: "tienda" })
   | "entrega_revisar"    // { pedido, mhd, motivo }
-  | "recogido"           // { pedido, tienda, quien, tipo }: «Entregado al cliente» en utils › Recogidas
+  | "recogido"           // { pedido, tienda, quien, tipo }: «Recogido por el cliente» en utils › Recogidas
   | "error";             // { proceso, texto }
 
 export async function logOrderEvent(db: SupabaseClient, kind: OrderEventKind, detail: Record<string, unknown>, pedido?: string | null) {
