@@ -39,3 +39,16 @@ test("dos números distintos siguen siendo dos (posible envío en partes)", () =
 test("un número que es todo ceros no se queda vacío", () => {
   assert.deepEqual(trackingFrom({ arr_seguimiento_info: { ...conCero, tracking_number: "000" } }).map((item) => item.tracking_number), ["000"]);
 });
+
+// Formato unificado de MHD desde el 16-12-2026: arr_seguimiento_info es una lista y no trae zip_code. Forma real de
+// #65262 (EV99416).
+test("el formato nuevo (lista en arr_seguimiento_info) se lee, con el código postal del pedido", () => {
+  const nuevo = { id: 1, motive: "Seguimiento", num_pedido_erp: null, num_pedido_compra: "2026/DC/25645", num_albaran: null, carrier_code: "ONTIME", carrier_name: "ON TIME Logistics", tracking_number: "999959157167", carrier_url: "https://ontimegts.alertran.net/gts/pub/locNumSeguimiento.seam?cliente=04148042&localizador=999959157167", date_created: "2026-12-14 21:04:14", main_tracking: 1, origin: "fichero" };
+  const seguimiento = trackingFrom({ cp_envio: "46910", arr_seguimiento_info: [nuevo] });
+  assert.equal(seguimiento.length, 1);
+  assert.equal(seguimiento[0].tracking_number, "999959157167");
+  assert.equal(seguimiento[0].carrier_code, "ONTIME");
+  assert.equal(seguimiento[0].zip_code, "46910");
+  assert.equal(seguimiento[0].main_tracking, 1);
+  assert.equal(trackingFrom({ cp_envio: "46910", arr_seguimiento_info: [] }).length, 0);
+});
