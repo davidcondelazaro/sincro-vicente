@@ -22,7 +22,7 @@ const FILTROS: { value: FiltroEstado; label: string }[] = [
   { value: "preparacion", label: ETIQUETA_ESTADO.preparacion },
   { value: "enviado", label: ETIQUETA_ESTADO.enviado },
   { value: "en_tienda", label: ETIQUETA_ESTADO.en_tienda },
-  { value: "recogido", label: "Recogidos" },
+  { value: "recogido", label: "Entregados" },
   { value: "todos", label: "Todos" },
 ];
 const fecha = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso)) : "—");

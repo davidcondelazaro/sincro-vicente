@@ -3,7 +3,7 @@
 // - preparacion: enviado a MHD (o aún no) y sin salir del almacén.
 // - enviado: MHD lo da por enviado o ya hay seguimiento.
 // - en_tienda: «Listo para recoger» en Shopify (lo marca la tarea de entregas al llegar, o alguien a mano).
-// - recogido: el cliente se lo ha llevado (pedido de preparación cerrado con un envío hecho).
+// - recogido («Entregado» en pantalla): el cliente se lo ha llevado (pedido de preparación cerrado con un envío hecho).
 // - cancelado: no sale en la pantalla.
 
 export type EstadoRecogida = "preparacion" | "enviado" | "en_tienda" | "recogido" | "cancelado";
@@ -12,7 +12,7 @@ export const ETIQUETA_ESTADO: Record<EstadoRecogida, string> = {
   preparacion: "En preparación",
   enviado: "Enviado",
   en_tienda: "En tienda",
-  recogido: "Recogido",
+  recogido: "Entregado", // al cliente; mismo nombre que el botón (David, 16-12-2026)
   cancelado: "Cancelado",
 };
 

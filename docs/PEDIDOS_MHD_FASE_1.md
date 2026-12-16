@@ -772,7 +772,7 @@ Pantalla **utils › Recogidas** (`/recogidas`, `src/lib/recogidas.ts`) para las
   buscador y páginas de 10. Los cancelados no salen.
 - **Estados:** En preparación (sin salir de MHD) → Enviado (MHD «Enviado» o con
   seguimiento) → En tienda («Listo para recoger» en Shopify) → Recogido (recogida
-  cerrada con envío). `src/lib/recogidas-estado.ts`, con pruebas.
+  cerrada con envío; en pantalla, «Entregado»). `src/lib/recogidas-estado.ts`, con pruebas.
 - **«Ha llegado a la tienda»:** para cuando llega antes de que lo vea la tarea de
   entregas. Hace lo mismo que ella: traslado a la tienda con sus unidades y «Listo para
   recoger», con el aviso de Shopify al cliente (David: el aviso sale siempre).
