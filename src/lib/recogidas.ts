@@ -14,7 +14,7 @@ export type Recogida = {
   id: string; pedido: string; fecha: string; estado: EstadoRecogida; recogidoAt: string | null;
   tienda: string | null;
   cliente: { nombre: string | null; telefono: string | null; email: string | null };
-  articulos: { titulo: string; cantidad: number; foto: string | null }[];
+  articulos: { titulo: string; cantidad: number; foto: string | null; url: string | null }[]; // url: ficha en la web (solo si está publicada)
   mhd: string | null; // número W… (o el id interno si aún no hay W)
   facturas: { nombre: string; url: string }[];
   seguimiento: { transportista: string | null; numero: string; url: string | null }[];
@@ -25,7 +25,7 @@ type PedidoShopify = {
   id: string; name: string; createdAt: string; cancelledAt: string | null; email: string | null; phone: string | null;
   billingAddress: { name: string | null; phone: string | null } | null;
   customer: { displayName: string | null } | null;
-  lineItems: { nodes: { title: string; quantity: number; image: { url: string } | null }[] };
+  lineItems: { nodes: { title: string; quantity: number; image: { url: string } | null; product: { onlineStoreUrl: string | null } | null }[] };
   fulfillmentOrders: { nodes: FoShopify[] };
   fulfillments: { status: string; createdAt: string }[];
 };
@@ -40,7 +40,7 @@ const esWeb = (url: string | null | undefined) => Boolean(url && /^https:\/\//i.
 
 const PEDIDOS = `query Recogidas { orders(first: 100, sortKey: CREATED_AT, reverse: true, query: "delivery_method:pick-up") { nodes {
   id name createdAt cancelledAt email phone billingAddress { name phone } customer { displayName }
-  lineItems(first: 30) { nodes { title quantity image { url(transform: { maxWidth: 160, maxHeight: 160 }) } } }
+  lineItems(first: 30) { nodes { title quantity image { url(transform: { maxWidth: 160, maxHeight: 160 }) } product { onlineStoreUrl } } }
   fulfillmentOrders(first: 10) { nodes { id status deliveryMethod { methodType } destination { location { id name } } assignedLocation { location { id name } } } }
   fulfillments(first: 10) { status createdAt }
 } } }`;
@@ -81,7 +81,7 @@ export async function listarRecogidas(db: SupabaseClient): Promise<Recogida[]> {
         telefono: pedido.billingAddress?.phone?.trim() || pedido.phone?.trim() || null,
         email: pedido.email?.trim() || null,
       },
-      articulos: pedido.lineItems.nodes.filter((item) => item.quantity > 0).map((item) => ({ titulo: item.title, cantidad: item.quantity, foto: item.image?.url ?? null })),
+      articulos: pedido.lineItems.nodes.filter((item) => item.quantity > 0).map((item) => ({ titulo: item.title, cantidad: item.quantity, foto: item.image?.url ?? null, url: esWeb(item.product?.onlineStoreUrl) ? item.product!.onlineStoreUrl! : null })),
       mhd: exportado ? exportado.mhd_transaction_id?.trim() || (exportado.mhd_order_id ? `MHD ${exportado.mhd_order_id}` : null) : null,
       facturas: (exportado?.facturas ?? []).filter((item) => esWeb(item.url_factura)).map((item, indice) => ({ nombre: item.nombre_factura?.trim() || `Factura ${indice + 1}`, url: item.url_factura.trim() })),
       seguimiento: seguimiento.map((item) => ({ transportista: item.carrier_name?.trim() || null, numero: item.tracking_number!.trim(), url: esWeb(item.carrier_url) ? item.carrier_url!.trim() : null })),
