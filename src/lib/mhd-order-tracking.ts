@@ -6,7 +6,7 @@
 //   (mhd-order-delivery.ts).
 // - leerOnTimeApi / lecturaOnTimeApi: la API de ON TIME (developer.ontime.es), segunda opinión de su página (26-11-2026).
 // - leerCtt / lecturaCtt: CTT Express, cuya página no trae el seguimiento (lo carga con JavaScript) (27-11-2026).
-// - debeMirarEntrega: nunca antes de 24 h desde el «Enviado» de MHD (0 h en recogidas); a los 10 días se deja de mirar.
+// - debeMirarEntrega: nunca antes de 24 h desde el «Enviado» de MHD (0 h en recogidas); a los 30 días se deja de mirar.
 // - pedidoAVigilar: qué pedidos se miran y con cuánta espera (3-12-2026).
 
 export type EstadoEntrega = "entregado" | "en_reparto" | "en_transito" | "en_preparacion" | "incidencia" | "desconocido";

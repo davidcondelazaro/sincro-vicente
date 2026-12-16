@@ -13,7 +13,7 @@ import { accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, pedido
 // con el interruptor pedidos_entrega_auto_activo:
 // - Pedidos que MHD da por enviados o que ya traen seguimiento (aunque MHD siga en «Procesado»), con un único
 //   seguimiento y como pronto 24 h después del «Enviado» (o del último cambio de MHD); en recogidas en tienda, sin
-//   espera (3-12-2026, EV99375). A los 10 días sin entregar se deja de mirar y se avisa.
+//   espera (3-12-2026, EV99375). A los 30 días sin entregar (10 hasta el 16-12-2026) se deja de mirar y se avisa.
 // - TDN y ON TIME se leen sin IA. Un transportista nuevo lo lee Haiku, y solo si la página ha cambiado desde la
 //   última vez (huella del texto). Solo se actúa si la IA lo tiene claro; si no, aviso.
 // - ON TIME se consulta además en su API (ONTIME_API_KEY, con el código postal que da MHD), como segunda opinión:
@@ -25,7 +25,7 @@ import { accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, pedido
 //   write_fulfillments (añadido el 20-11-2026).
 // Estado de cada seguimiento en mhd_order_deliveries; lo hecho, en mhd_sync_events (sync «pedidos»).
 
-const DIAS_MAXIMO = 10;
+const DIAS_MAXIMO = 30; // 10 hasta el 16-12-2026 (EV99348 se entregó el día 11 y ya no se miró)
 const HORARIO = { desde: 8, hasta: 21 }; // ambas incluidas
 const DAY = 24 * 60;
 const huella = (lineas: string[]) => createHash("sha256").update(lineas.join("\n")).digest("hex").slice(0, 16);

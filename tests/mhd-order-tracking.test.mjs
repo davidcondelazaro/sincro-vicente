@@ -4,12 +4,13 @@ import { accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, enviad
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas). Páginas inventadas con la forma de las reales.
 
-test("nunca se mira antes de 24 h del «Enviado» y a los 10 días se deja", () => {
-  const regla = (horas) => debeMirarEntrega({ enviadoAt: "2026-11-18T10:00:00Z", ahora: new Date(Date.parse("2026-11-18T10:00:00Z") + horas * 3_600_000), horasEspera: 24, diasMaximo: 10 });
+test("nunca se mira antes de 24 h del «Enviado» y a los 30 días se deja", () => {
+  const regla = (horas) => debeMirarEntrega({ enviadoAt: "2026-11-18T10:00:00Z", ahora: new Date(Date.parse("2026-11-18T10:00:00Z") + horas * 3_600_000), horasEspera: 24, diasMaximo: 30 });
   assert.equal(regla(23.9), "esperar");
   assert.equal(regla(24), "mirar");
-  assert.equal(regla(240), "mirar");
-  assert.equal(regla(240.1), "caducado");
+  assert.equal(regla(264), "mirar"); // EV99348: entregado el día 11
+  assert.equal(regla(720), "mirar");
+  assert.equal(regla(720.1), "caducado");
   assert.equal(debeMirarEntrega({ enviadoAt: null, ahora: new Date(), horasEspera: 24, diasMaximo: 10 }), "esperar");
 });
 

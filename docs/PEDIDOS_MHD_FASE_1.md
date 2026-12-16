@@ -660,7 +660,7 @@ transportista y lo marca en Shopify, con aviso al cliente. Código en
   que MHD da por enviados **o que ya traen seguimiento aunque MHD siga en «Procesado»**
   (3-12-2026). A domicilio, **nunca antes de 24 h** desde el «Enviado» de MHD (la fecha
   de ese estado en su historial; sin «Enviado», la del último cambio); **en recogidas
-  en tienda, sin espera**. A los **10 días** sin entregar se deja de mirar y se avisa. Un
+  en tienda, sin espera**. A los **30 días** sin entregar (10 hasta el 16-12-2026) se deja de mirar y se avisa. Un
   pedido resuelto no se vuelve a mirar.
   _Aviso al dejar de mirar (7-12-2026, EV99360 y EV99361):_ decía «Lleva más de 10 días
   enviado por MHD y no consta entregado» aunque MHD seguía en «Procesado» y ON TIME ya
