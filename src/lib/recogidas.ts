@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { enviadoEnMhd } from "@/lib/mhd-order-auto-rules";
+import { enviadoDesde } from "@/lib/mhd-order-tracking";
 import { marcarListoParaRecoger } from "@/lib/mhd-order-delivery";
 import { logOrderEvent } from "@/lib/mhd-order-events";
 import { shopify } from "@/lib/mhd-order-fulfill";
@@ -15,6 +16,7 @@ export type Recogida = {
   tienda: string | null;
   cliente: { nombre: string | null; telefono: string | null; email: string | null };
   articulos: { titulo: string; cantidad: number; foto: string | null; url: string | null }[]; // url: ficha en la web (solo si está publicada)
+  enviadoAt: string | null; // cuándo lo envió MHD (su estado «Enviado»)
   mhd: string | null; // número W… (o el id interno si aún no hay W)
   facturas: { nombre: string; url: string }[];
   seguimiento: { transportista: string | null; numero: string; url: string | null }[];
@@ -32,7 +34,7 @@ type PedidoShopify = {
 type Seguimiento = { tracking_number?: string | null; carrier_url?: string | null; carrier_name?: string | null };
 type FilaMhd = {
   shopify_order_id: string;
-  export: { status: string; mhd_order_id: number | null; mhd_transaction_id: string | null; mhd_status: string | null; seguimiento: Seguimiento[] | null; facturas: { url_factura: string; nombre_factura: string | null }[] | null; id_estado: number | null; estado: string | null } | null;
+  export: { status: string; mhd_order_id: number | null; mhd_transaction_id: string | null; mhd_status: string | null; mhd_status_updated_at: string | null; arr_estados: { estado?: string | null; fecha?: number | string | null }[] | null; seguimiento: Seguimiento[] | null; facturas: { url_factura: string; nombre_factura: string | null }[] | null; id_estado: number | null; estado: string | null } | null;
 };
 
 const esRecogida = (item: { deliveryMethod: { methodType: string } | null }) => item.deliveryMethod?.methodType === "PICK_UP";
@@ -51,7 +53,7 @@ export async function listarRecogidas(db: SupabaseClient): Promise<Recogida[]> {
   const ids = pedidos.map((pedido) => pedido.id);
   const { data: filas, error } = ids.length
     ? await db.from("shopify_mhd_orders")
-      .select("shopify_order_id,export:mhd_order_exports(status,mhd_order_id,mhd_transaction_id,mhd_status,seguimiento:mhd_status_payload->seguimiento,facturas:mhd_status_payload->facturas,id_estado:mhd_status_payload->id_estado_cliente,estado:mhd_status_payload->estado_cliente)")
+      .select("shopify_order_id,export:mhd_order_exports(status,mhd_order_id,mhd_transaction_id,mhd_status,mhd_status_updated_at,arr_estados:mhd_status_payload->arr_estados,seguimiento:mhd_status_payload->seguimiento,facturas:mhd_status_payload->facturas,id_estado:mhd_status_payload->id_estado_cliente,estado:mhd_status_payload->estado_cliente)")
       .in("shopify_order_id", ids)
     : { data: [], error: null };
   if (error) throw new Error(`No se pudieron leer los pedidos de MHD: ${error.message}`);
@@ -82,6 +84,7 @@ export async function listarRecogidas(db: SupabaseClient): Promise<Recogida[]> {
         email: pedido.email?.trim() || null,
       },
       articulos: pedido.lineItems.nodes.filter((item) => item.quantity > 0).map((item) => ({ titulo: item.title, cantidad: item.quantity, foto: item.image?.url ?? null, url: esWeb(item.product?.onlineStoreUrl) ? item.product!.onlineStoreUrl! : null })),
+      enviadoAt: exportado && estado !== "preparacion" ? enviadoDesde({ mhd_status_payload: { arr_estados: exportado.arr_estados ?? [] }, mhd_status_updated_at: exportado.mhd_status_updated_at }) : null,
       mhd: exportado ? exportado.mhd_transaction_id?.trim() || (exportado.mhd_order_id ? `MHD ${exportado.mhd_order_id}` : null) : null,
       facturas: (exportado?.facturas ?? []).filter((item) => esWeb(item.url_factura)).map((item, indice) => ({ nombre: item.nombre_factura?.trim() || `Factura ${indice + 1}`, url: item.url_factura.trim() })),
       seguimiento: seguimiento.map((item) => ({ transportista: item.carrier_name?.trim() || null, numero: item.tracking_number!.trim(), url: esWeb(item.carrier_url) ? item.carrier_url!.trim() : null })),

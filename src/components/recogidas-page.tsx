@@ -128,6 +128,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
       </div>
       <div><p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">MHD</p>
         <p className="mt-1 text-zinc-900">{item.mhd ? `Pedido ${item.mhd}` : "Aún no enviado a MHD"}</p>
+        {item.enviadoAt && <p className="text-zinc-700">Enviado el {fecha(item.enviadoAt)}</p>}
         {item.facturas.map((factura) => <p key={factura.url}><a href={factura.url} target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">Factura {factura.nombre.replace(/\.pdf$/i, "")}</a></p>)}
         {item.seguimiento.map((envio) => <p key={envio.numero}>{envio.url ? <a href={envio.url} target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">Seguimiento {envio.transportista ?? ""} {envio.numero}</a> : `Seguimiento ${envio.transportista ?? ""} ${envio.numero}`}</p>)}
       </div>
