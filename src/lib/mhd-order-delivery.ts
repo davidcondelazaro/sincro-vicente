@@ -7,7 +7,7 @@ import { orderAlert, orderSettings } from "@/lib/mhd-order-auto";
 import { logOrderEvent } from "@/lib/mhd-order-events";
 import { puntoDeRecogida, type PedidoConEntrega } from "@/lib/mhd-order-lines";
 import { shopify } from "@/lib/mhd-order-fulfill";
-import { seguimientoDeShopify, accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, pedidoAVigilar, enviadoDesde, LECTORES, leerCtt, leerSeur, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
+import { seguimientoDeShopify, accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, pedidoAVigilar, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas, 20-11-2026). Cada hora de 8 a 21 (Madrid),
 // con el interruptor pedidos_entrega_auto_activo:
@@ -18,7 +18,8 @@ import { seguimientoDeShopify, accionEnShopify, avisoCaducado, debeMirarEntrega,
 //   última vez (huella del texto). Solo se actúa si la IA lo tiene claro; si no, aviso.
 // - ON TIME se consulta además en su API (ONTIME_API_KEY, con el código postal que da MHD), como segunda opinión:
 //   entregado si lo dice la página o la API; si no, manda la página; si la página no se entiende, la API en vez de la IA.
-// - SEUR: su página llega vacía o bloqueada; se lee la consulta que usa la propia página (sin clave) (16-12-2026).
+// - SEUR: sin lectura. Su página llega vacía o bloqueada y su consulta (leerSeur) bloquea las IP de servidor, también la
+//   de Pladisel (16-12-2026). David: se deja así; los de SEUR se quedan enviados, sin «entregado».
 // - CTT Express: su página no trae el seguimiento; se lee su consulta directa (sin clave) como la API de ON TIME.
 // - Entregado + recogida en tienda → se transfiere a la tienda elegida y «Listo para recoger» en Shopify, que manda el correo al cliente. La recogida por
 //   el cliente se marca a mano.
@@ -34,9 +35,6 @@ const huella = (lineas: string[]) => createHash("sha256").update(lineas.join("\n
 // API del transportista: ON TIME (con clave y código postal) y CTT Express (número largo del enlace). Un fallo no para
 // nada: se apunta y se sigue con la página.
 async function lecturaApi(codigo: string, numero: string, cp: string | null | undefined, enlace: string) {
-  if (codigo === "SEUR") {
-    try { return { lectura: await leerSeur(numero), error: null }; } catch (caught) { return { lectura: null, error: caught instanceof Error ? caught.message : String(caught) }; }
-  }
   if (codigo === "CTT_EXPRESS") {
     const sc = numeroCtt(enlace);
     if (!sc) return { lectura: null, error: "El enlace de CTT Express no trae el número de envío (sc)." };

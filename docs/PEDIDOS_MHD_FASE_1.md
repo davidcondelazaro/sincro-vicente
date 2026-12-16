@@ -802,7 +802,8 @@ Apuntados el 15-12 por error en `theme-enterprise-vicente/docs/PENDIENTES.md`; p
 
 Hecho el 16-12 de lo apuntado el 15-12: el envío automático ya no descarta «Enviado» sin número (reintenta y avisa a las
 24 h) y la lectura de entregas mira hasta 30 días (antes 10). Además: formato nuevo del seguimiento de MHD, varios
-seguimientos (se sigue el que ya lleva Shopify) y SEUR leído por su consulta directa.
+seguimientos (se sigue el que ya lleva Shopify). SEUR: su consulta directa funciona desde una conexión normal, pero
+bloquea Vercel, el VPS y Pladisel; David decide dejarlo así (los de SEUR quedan enviados, sin «entregado»).
 
 Lección del 15-12 (EV99359): se marcó «Entregado» a mano sin prueba de entrega y Shopify mandó al cliente el correo de
 «envío entregado». Antes de marcar «Entregado» a mano, comprobar la entrega y avisar de que sale ese correo. Se dejó

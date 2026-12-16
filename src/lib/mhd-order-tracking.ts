@@ -170,7 +170,9 @@ export async function leerCtt(numero: string, { timeoutMs = 20_000 } = {}) {
   return lecturaCtt(await respuesta.json().catch(() => null));
 }
 
-// SEUR (16-12-2026). Sus páginas (seur.com/miseur/… y seguimiento-online.do) llegan vacías o bloqueadas fuera del
+// SEUR (16-12-2026). SIN USO: funciona desde una conexión normal, pero SEUR (Incapsula) bloquea las IP de servidor,
+// Vercel, el VPS y también Pladisel (proxy pladisel/proxy-seur.php, 403). Se guarda por si algún día sale desde otro
+// sitio. Sus páginas (seur.com/miseur/… y seguimiento-online.do) llegan vacías o bloqueadas fuera del
 // navegador: el seguimiento lo pide la propia página a miseur/backend/consultarEnvioLTSimple (JSON, sin clave), con
 // el número tal como lo da MHD (EXPMY… o solo cifras). Las fechas llevan «Z» pero son hora de Madrid (página: «a las
 // 11:30» = 11:30:23Z). Envíos de hace semanas responden con codigo_error (ERR_CNSPLI_002): null, sin aviso.
