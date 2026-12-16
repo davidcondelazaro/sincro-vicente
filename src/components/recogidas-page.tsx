@@ -85,8 +85,14 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
   const tarjeta = (item: Recogida) => <li key={item.id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p className="text-lg font-semibold text-zinc-950">{item.pedido}</p>
-        <p className="text-sm text-zinc-500">{fecha(item.fecha)}{item.tienda ? ` · Recoger en ${item.tienda}` : ""}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-lg font-semibold text-zinc-950">{item.pedido}</p>
+          {item.tienda && <span className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1 text-base font-semibold text-white">
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9.5 4.5 4h15L21 9.5M3 9.5h18M3 9.5V20h18V9.5M9 20v-6h6v6" /></svg>
+            Recoger en {item.tienda}
+          </span>}
+        </div>
+        <p className="mt-1 text-sm text-zinc-500">Pedido del {fecha(item.fecha)}</p>
       </div>
       <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${ESTADO_CLASE[item.estado]}`}>{ETIQUETA_ESTADO[item.estado]}{item.estado === "recogido" && item.recogidoAt ? ` el ${fecha(item.recogidoAt)}` : ""}</span>
     </div>
