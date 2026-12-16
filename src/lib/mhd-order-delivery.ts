@@ -7,7 +7,7 @@ import { orderAlert, orderSettings } from "@/lib/mhd-order-auto";
 import { logOrderEvent } from "@/lib/mhd-order-events";
 import { puntoDeRecogida, type PedidoConEntrega } from "@/lib/mhd-order-lines";
 import { shopify } from "@/lib/mhd-order-fulfill";
-import { accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, pedidoAVigilar, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
+import { seguimientoDeShopify, accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, pedidoAVigilar, enviadoDesde, LECTORES, leerCtt, leerOnTimeApi, madridAIso, numeroCtt, type PedidoEnShopify, type Traslado, leerPaginaSeguimiento, type EstadoEntrega, type LecturaEntrega } from "@/lib/mhd-order-tracking";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas, 20-11-2026). Cada hora de 8 a 21 (Madrid),
 // con el interruptor pedidos_entrega_auto_activo:
@@ -72,7 +72,7 @@ async function leerConIa(transportista: string, numero: string, lineas: string[]
 
 type PedidoShopify = { order: PedidoEnShopify | null };
 async function pedidoEnShopify(id: string) {
-  const data = await shopify<PedidoShopify>(`query Entrega($id: ID!) { order(id: $id) { displayFulfillmentStatus fulfillmentOrders(first: 20) { nodes { id status deliveryMethod { methodType } assignedLocation { location { id } } destination { location { id name } } } } fulfillments(first: 20) { id status events(first: 50) { nodes { status } } } } }`, { id });
+  const data = await shopify<PedidoShopify>(`query Entrega($id: ID!) { order(id: $id) { displayFulfillmentStatus fulfillmentOrders(first: 20) { nodes { id status deliveryMethod { methodType } assignedLocation { location { id } } destination { location { id name } } } } fulfillments(first: 20) { id status trackingInfo { number } events(first: 50) { nodes { status } } } } }`, { id });
   if (!data.order) throw new Error("El pedido ya no existe en Shopify.");
   return data.order;
 }
@@ -223,8 +223,12 @@ export async function tareaEntregas(db: SupabaseClient, opciones: { ahora?: Date
       await revisar(aviso.motivo, {}, true, aviso.lineas);
       continue;
     }
-    if (seguimientos.length !== 1) { await revisar(seguimientos.length ? `MHD da ${seguimientos.length} seguimientos: puede ser un envío en partes.` : "MHD no da enlace de seguimiento.", {}, true); continue; }
-    const [seg] = seguimientos;
+    let elegido = seguimientos.length === 1 ? seguimientos[0] : null;
+    if (seguimientos.length > 1) {
+      try { elegido = seguimientoDeShopify(seguimientos, await pedidoEnShopify(fila.order!.shopify_order_id)); } catch { elegido = null; }
+    }
+    if (!elegido) { await revisar(seguimientos.length ? `MHD da ${seguimientos.length} seguimientos y Shopify no lleva ninguno de ellos (o lleva varios): puede ser un envío en partes.` : "MHD no da enlace de seguimiento.", {}, true); continue; }
+    const seg = elegido;
     const codigo = (seg.carrier_code ?? "").toUpperCase();
     const campos = { tracking_number: seg.tracking_number!.trim(), carrier_code: codigo || null, carrier_name: seg.carrier_name ?? null, carrier_url: seg.carrier_url!.trim() };
 

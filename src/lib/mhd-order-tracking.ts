@@ -191,7 +191,15 @@ export function enviadoDesde(fila: { mhd_status_payload: { arr_estados?: { estad
 }
 
 export type OrdenPreparacion = { id: string; status: string; deliveryMethod: { methodType: string } | null; assignedLocation: { location: { id: string } | null } | null; destination: { location: { id: string; name: string } | null } | null };
-export type PedidoEnShopify = { displayFulfillmentStatus: string; fulfillmentOrders: { nodes: OrdenPreparacion[] }; fulfillments: { id: string; status: string; events: { nodes: { status: string }[] } }[] };
+export type PedidoEnShopify = { displayFulfillmentStatus: string; fulfillmentOrders: { nodes: OrdenPreparacion[] }; fulfillments: { id: string; status: string; trackingInfo?: { number: string | null }[]; events: { nodes: { status: string }[] } }[] };
+// Varios seguimientos en MHD (16-12-2026, EV99406: SEUR principal y un ON TIME no principal): se mira el que ya lleva
+// el envío en Shopify. Se compara sin ceros delante (TDN). Si ninguno coincide, null: sigue siendo un caso a revisar.
+export function seguimientoDeShopify<T extends { tracking_number?: string | null }>(seguimientos: T[], pedido: Pick<PedidoEnShopify, "fulfillments">): T | null {
+  const limpio = (valor: string | null | undefined) => (valor ?? "").trim().replace(/^0+(?=.)/, "");
+  const enShopify = new Set(pedido.fulfillments.flatMap((item) => (item.trackingInfo ?? []).map((info) => limpio(info.number))).filter(Boolean));
+  const coinciden = seguimientos.filter((item) => enShopify.has(limpio(item.tracking_number)));
+  return coinciden.length === 1 ? coinciden[0] : null;
+}
 // En la recogida, el pedido de preparación sale asignado al Almacén MHD (de donde sale el stock); para marcarlo «Listo para
 // recoger» hay que transferirlo antes a la tienda que eligió el cliente, como el botón «Transferir al lugar de retiro»
 // (EV99344, 20-11-2026). mover: los que hay que transferir, de dónde y adónde. El botón mueve también las unidades

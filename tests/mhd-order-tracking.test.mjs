@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt, pedidoAVigilar } from "../src/lib/mhd-order-tracking.ts";
+import { seguimientoDeShopify, accionEnShopify, avisoCaducado, debeMirarEntrega, elegirLectura, enviadoDesde, estadoDeTexto, htmlALineas, LECTORES, lecturaCtt, lecturaOnTimeApi, madridAIso, numeroCtt, pedidoAVigilar } from "../src/lib/mhd-order-tracking.ts";
 
 // Entregas y recogidas (docs/PEDIDOS_MHD_FASE_1.md › Entregas y recogidas). Páginas inventadas con la forma de las reales.
 
@@ -154,4 +154,14 @@ test("aviso al dejar de mirar: dice si MHD sigue en «Procesado», si falta prep
   ]);
   const enCamino = avisoCaducado({ ...base, enviadoEnMhd: true, estadoMhd: "Enviado", preparadoEnShopify: true, pedido: "EV1", refMhd: "W1", desde: "2026-11-20T10:00:00Z", transportista: "TDN", numero: "0305", enlace: null, lectura: { estado: "en_transito", texto: "En tránsito - 037 CIUDAD", fecha: "2026-11-21T10:00:00Z" } });
   assert.deepEqual(enCamino.lineas.slice(1), ["MHD lo dio por «Enviado» el 20-11.", "Último estado según TDN: «En tránsito - 037 CIUDAD» (21-11). Míralo en su página con el número 0305."]);
+});
+
+test("con varios seguimientos se mira el que ya lleva el envío en Shopify (EV99406)", () => {
+  const seur = { carrier_code: "SEUR", tracking_number: "65080102643539" };
+  const ontime = { carrier_code: "ONTIME", tracking_number: "999959141021" };
+  const envio = (numeros) => ({ fulfillments: [{ id: "f1", status: "SUCCESS", trackingInfo: numeros.map((number) => ({ number })), events: { nodes: [] } }] });
+  assert.equal(seguimientoDeShopify([seur, ontime], envio(["65080102643539"])), seur);
+  assert.equal(seguimientoDeShopify([{ tracking_number: "030500000144" }, ontime], envio(["30500000144"]))?.tracking_number, "030500000144");
+  assert.equal(seguimientoDeShopify([seur, ontime], envio([])), null);
+  assert.equal(seguimientoDeShopify([seur, ontime], envio(["65080102643539", "999959141021"])), null);
 });
