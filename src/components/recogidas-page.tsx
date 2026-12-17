@@ -26,6 +26,10 @@ const FILTROS: { value: FiltroEstado; label: string }[] = [
   { value: "todos", label: "Todos" },
 ];
 const fecha = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso)) : "—");
+// Respuesta del servidor; si no es JSON (página de error, sesión caducada), un mensaje entendible en vez de «error json»
+async function leer(response: Response): Promise<{ error?: string; [clave: string]: unknown }> {
+  try { return await response.json(); } catch { return { error: response.redirected ? "La sesión ha caducado. Vuelve a entrar." : `El servidor no ha respondido bien (HTTP ${response.status}). Prueba de nuevo.` }; }
+}
 const sinAcentos = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; email: string }) {
@@ -33,7 +37,8 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
   const [recogidas, setRecogidas] = useState<Recogida[] | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  // Resultado del último botón, en la ficha del pedido y en un aviso fijo abajo, para verlo esté donde esté la pantalla
+  const [resultado, setResultado] = useState<{ id: string; ok: boolean; texto: string } | null>(null);
   const [tienda, setTienda] = useState("");
   const [buscar, setBuscar] = useState("");
   const [filtro, setFiltro] = useState<FiltroEstado>("pendientes");
@@ -45,9 +50,9 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
     try {
       const response = await fetch("/api/recogidas", { cache: "no-store" });
       if (response.status === 401) { router.replace("/login?next=/recogidas"); return; }
-      const body = await response.json();
+      const body = await leer(response);
       if (!response.ok) throw new Error(body.error ?? "No se pudieron leer los pedidos.");
-      setRecogidas(body.recogidas);
+      setRecogidas(body.recogidas as Recogida[]);
       setTienda((actual) => actual || window.localStorage.getItem(CLAVE_TIENDA) || ""); // la última elegida
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudieron leer los pedidos.");
@@ -66,16 +71,17 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
       ? `¿Ha llegado ${recogida.pedido} a ${recogida.tienda ?? "la tienda"}?\n\nSe marcará «Listo para recoger» en Shopify y el cliente recibirá el aviso.`
       : `¿Ha recogido ${recogida.cliente.nombre ?? "el cliente"} el pedido ${recogida.pedido}?${recogida.estado !== "en_tienda" ? "\n\nAntes se marcará «Listo para recoger» y el cliente recibirá ese aviso." : ""}`;
     if (!window.confirm(pregunta)) return;
-    setEnCurso(recogida.id); setError(null); setAviso(null);
+    setEnCurso(recogida.id); setError(null); setResultado(null);
     try {
       const response = await fetch("/api/recogidas/accion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: recogida.id, accion: tipo }) });
-      if (response.status === 401) { router.replace("/login?next=/recogidas"); return; }
-      const body = await response.json();
+      if (response.status === 401) { window.alert("La sesión ha caducado. Vuelve a entrar y repite la acción."); router.replace("/login?next=/recogidas"); return; }
+      const body = await leer(response);
       if (!response.ok) throw new Error(body.error ?? "No se pudo guardar.");
-      setAviso(body.yaEstaba ? `${body.pedido} ya estaba así en Shopify.` : tipo === "llegado" ? `${body.pedido}: listo para recoger. Se ha avisado al cliente.` : `${body.pedido}: recogido por el cliente.`);
+      const pedido = String(body.pedido ?? recogida.pedido);
+      setResultado({ id: recogida.id, ok: true, texto: body.yaEstaba ? `${pedido} ya estaba así en Shopify.` : tipo === "llegado" ? `${pedido}: listo para recoger. Se ha avisado al cliente.` : `${pedido}: recogido por el cliente.` });
       await cargar();
     } catch (caught) {
-      setError(`${recogida.pedido}: ${caught instanceof Error ? caught.message : "No se pudo guardar."}`);
+      setResultado({ id: recogida.id, ok: false, texto: `${recogida.pedido}: ${caught instanceof Error ? caught.message : "No se pudo guardar."}` });
     } finally { setEnCurso(null); }
   }
 
@@ -119,7 +125,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
         <ul className="mt-1 space-y-2 text-zinc-900">{item.articulos.map((articulo, indice) => {
           const contenido = <>
             {articulo.foto ? <img src={articulo.foto} alt="" loading="lazy" className="size-14 shrink-0 rounded-lg border border-zinc-200 bg-white object-contain p-1" /> : <span className="size-14 shrink-0 rounded-lg border border-zinc-200 bg-zinc-50" aria-hidden="true" />}
-            <span>{articulo.cantidad > 1 ? `${articulo.cantidad} × ` : ""}{articulo.titulo}</span>
+            <span><span className="font-semibold whitespace-nowrap">{articulo.cantidad} {articulo.cantidad === 1 ? "ud." : "uds."}</span> · {articulo.titulo}</span>
           </>;
           return <li key={indice}>{articulo.url
             ? <a href={articulo.url} target="_blank" rel="noopener noreferrer" title="Ver en la web" className="flex items-center gap-3 hover:text-emerald-800 hover:underline">{contenido}</a>
@@ -137,6 +143,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
       {item.estado !== "en_tienda" && boton("Ha llegado a la tienda", () => void accion(item, "llegado"), false, false)}
       {boton("Recogido por el cliente", () => void accion(item, "recogido"), true, enCurso === item.id)}
     </div>}
+    {resultado?.id === item.id && <p role={resultado.ok ? "status" : "alert"} className={`mt-3 rounded-lg border p-3 text-sm ${resultado.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>{resultado.texto}</p>}
   </li>;
 
   const contenido = <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-10">
@@ -166,7 +173,6 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
     </div>
 
     {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {aviso && <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{aviso}</p>}
 
     {recogidas && <section className="mt-6" aria-live="polite">
       <p className="text-sm text-zinc-600">{visibles.length === 0 ? `No hay pedidos${filtro === "pendientes" ? " pendientes" : ""}${tienda ? ` en ${tienda}` : ""}.` : `${visibles.length} ${visibles.length === 1 ? "pedido" : "pedidos"}.`}</p>
@@ -180,6 +186,10 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
         </div>
       </nav>}
     </section>}
+    {resultado && <div role={resultado.ok ? "status" : "alert"} className={`fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-xl items-start gap-3 rounded-xl border p-4 text-sm shadow-lg ${resultado.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>
+      <p className="flex-1">{resultado.texto}</p>
+      <button type="button" onClick={() => setResultado(null)} className="cursor-pointer font-medium underline">Cerrar</button>
+    </div>}
   </main>;
 
   if (modo === "equipo") return <div className="min-h-screen bg-zinc-50 lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]"><AppSidebar active="storePickups" userEmail={email} /><div className="pt-16 lg:pt-0">{contenido}</div></div>;

@@ -25,6 +25,9 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   if (signedIn) return response;
+  // Sin sesión (o caducada), una API contesta 401 en JSON: con la redirección a /login, la pantalla recibía la página
+  // de entrada y daba «error json» (David, 17-12-2026, Recogidas con la sesión de tiendas caducada a las 12 h).
+  if (pathname.startsWith("/api/")) return NextResponse.json({ error: "La sesión ha caducado. Vuelve a entrar." }, { status: 401, headers: { "Cache-Control": "no-store" } });
   const url = new URL("/login", request.url);
   url.searchParams.set("next", pathname);
   return NextResponse.redirect(url);
