@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { TiendaShell } from "@/components/tienda-shell";
+import { useSesionViva } from "@/components/use-sesion-viva";
 import type { Campo, Factura } from "@/lib/facturas";
 
 // Anticipos de tienda (VFP…) y sus abonos (VBP…): mismo criterio que esAnticipo de src/lib/facturas.ts.
@@ -32,6 +33,7 @@ const TIPO_CLASE: Record<string, string> = {
 
 export function FacturasPage({ modo, email }: { modo: "equipo" | "tienda"; email: string }) {
   const router = useRouter();
+  useSesionViva("/facturas");
   const [campo, setCampo] = useState<Campo>("pedido");
   const [valor, setValor] = useState("");
   const [anticipos, setAnticipos] = useState(false);

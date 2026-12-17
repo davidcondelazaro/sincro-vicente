@@ -782,6 +782,10 @@ Pantalla **utils › Recogidas** (`/recogidas`, `src/lib/recogidas.ts`) para las
 - **Con la tarea de entregas:** antes de leer el seguimiento de una recogida, la tarea
   mira Shopify; si ya está lista o cerrada (por ella, a mano o desde aquí), la da por
   hecha y deja de vigilarla: sin error, sin otro correo y sin el aviso de los 10 días.
+- **Sesión de tiendas (17-12-2026):** se renueva con el uso y caduca tras 12 h sin
+  usarla. Facturas y Recogidas la comprueban al volver a la pestaña y cada 5 minutos
+  (`/api/sesion`, que no renueva); si ha caducado, a la entrada, que devuelve a la misma
+  pantalla. Las APIs sin sesión contestan 401 en JSON, nunca la página de entrada.
 - **Registro:** `mhd_sync_events` (`listo_recoger` con `fuente: "tienda"` y `recogido`,
   con quién lo marcó), visibles en «Ver historial» de Pedidos MHD.
 

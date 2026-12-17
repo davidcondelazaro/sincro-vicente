@@ -9,13 +9,15 @@ import { createHash, createHmac, scrypt, timingSafeEqual } from "node:crypto";
 // - TIENDA_SESSION_SECRET: clave para firmar la cookie (64 hex).
 // - TIENDA_EMAIL (opcional): por defecto tiendas@electronicavicente.com.
 // Al cambiar la contraseña se cierran todas las sesiones abiertas (la cookie lleva una huella del hash).
+// La sesión se renueva con el uso (17-12-2026, David): caduca tras 12 h sin usarla, no 12 h después de entrar
+// (debeRenovar, en src/proxy.ts). Las pantallas comprueban la sesión al volver a la pestaña (/api/sesion), sin renovarla.
 
 export const TIENDA_COOKIE = "ev_tienda";
 const DURACION_S = 12 * 60 * 60;
 
 // Lo único que puede abrir la cuenta de tiendas: Facturas y Recogidas (16-12-2026). El resto de utils la manda a
 // /facturas (o 403 en /api).
-export const TIENDA_PATHS = new Set(["/facturas", "/api/facturas/buscar", "/api/facturas/pdf", "/recogidas", "/api/recogidas", "/api/recogidas/accion", "/auth/logout"]);
+export const TIENDA_PATHS = new Set(["/api/sesion", "/facturas", "/api/facturas/buscar", "/api/facturas/pdf", "/recogidas", "/api/recogidas", "/api/recogidas/accion", "/auth/logout"]);
 
 export const tiendaEmail = () => (process.env.TIENDA_EMAIL || "tiendas@electronicavicente.com").trim().toLowerCase();
 
@@ -51,7 +53,7 @@ export function createTiendaSession() {
   return `${payload}.${firma(payload, key)}`;
 }
 
-export function readTiendaSession(value: string | undefined | null): { email: string } | null {
+export function readTiendaSession(value: string | undefined | null): { email: string; exp: number } | null {
   const key = secret();
   if (!key || !value || value.length > 1000) return null;
   const [payload, signature] = value.split(".");
@@ -59,10 +61,13 @@ export function readTiendaSession(value: string | undefined | null): { email: st
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { e?: string; exp?: number; v?: string };
     if (data.e !== tiendaEmail() || typeof data.exp !== "number" || data.exp < Date.now() / 1000 || data.v !== huella()) return null;
-    return { email: data.e };
+    return { email: data.e, exp: data.exp };
   } catch {
     return null;
   }
 }
 
 export const tiendaCookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: DURACION_S };
+
+// Se renueva como mucho cada 10 minutos, para no reescribir la cookie en cada petición.
+export const debeRenovar = (exp: number, ahora = Date.now()) => exp - ahora / 1000 < DURACION_S - 600;

@@ -21,7 +21,9 @@ export default function LoginPage() {
     if (signInError) {
       // Si no es del equipo, puede ser la cuenta de tiendas (src/lib/acceso-tienda.ts), que solo ve Facturas.
       const tienda = await fetch("/auth/tienda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) }).catch(() => null);
-      if (tienda?.ok) { router.replace("/facturas"); router.refresh(); return; }
+      // Vuelve a la pantalla de la que venía (Facturas o Recogidas) si la sesión caducó en ella (17-12-2026)
+      const destino = new URLSearchParams(window.location.search).get("next");
+      if (tienda?.ok) { router.replace(destino === "/recogidas" ? "/recogidas" : "/facturas"); router.refresh(); return; }
       setError("Email o contraseña incorrectos.");
       setLoading(false);
       return;

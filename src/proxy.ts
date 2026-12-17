@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/proxy";
-import { readTiendaSession, TIENDA_COOKIE, TIENDA_PATHS } from "@/lib/acceso-tienda";
+import { createTiendaSession, debeRenovar, readTiendaSession, TIENDA_COOKIE, TIENDA_PATHS, tiendaCookieOptions } from "@/lib/acceso-tienda";
 
 // /api/shopify/portes: la llama Shopify en el pago (servicio de portes), sin sesión. El trabajador del importador lo
 // llaman el vigilante de pg_cron y él mismo, sin sesión (solo procesa lo que ya está en la cola). La sincronización de
@@ -14,8 +14,13 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const { response, signedIn } = await updateSession(request);
   // Cuenta de tiendas (sin sesión de Supabase): solo Facturas; cualquier otra página la devuelve allí y otra API, 403.
-  if (!signedIn && readTiendaSession(request.cookies.get(TIENDA_COOKIE)?.value)) {
-    if (TIENDA_PATHS.has(pathname)) return response;
+  const tienda = signedIn ? null : readTiendaSession(request.cookies.get(TIENDA_COOKIE)?.value);
+  if (tienda) {
+    if (TIENDA_PATHS.has(pathname)) {
+      // Renovación con el uso; la comprobación de sesión (/api/sesion) no cuenta como uso
+      if (pathname !== "/api/sesion" && debeRenovar(tienda.exp)) response.cookies.set(TIENDA_COOKIE, createTiendaSession(), tiendaCookieOptions);
+      return response;
+    }
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Sin acceso." }, { status: 403, headers: { "Cache-Control": "no-store" } });
     return NextResponse.redirect(new URL("/facturas", request.url));
   }

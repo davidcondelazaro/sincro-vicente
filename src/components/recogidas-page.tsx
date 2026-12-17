@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { TiendaShell } from "@/components/tienda-shell";
+import { useSesionViva } from "@/components/use-sesion-viva";
 import type { Recogida } from "@/lib/recogidas";
 import { ETIQUETA_ESTADO, pasaFiltro, type EstadoRecogida, type FiltroEstado } from "@/lib/recogidas-estado";
 
@@ -40,6 +41,7 @@ const sinAcentos = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g,
 
 export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; email: string }) {
   const router = useRouter();
+  useSesionViva("/recogidas");
   const [recogidas, setRecogidas] = useState<Recogida[] | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
