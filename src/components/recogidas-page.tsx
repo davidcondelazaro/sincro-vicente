@@ -30,6 +30,12 @@ const fecha = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-ES", { 
 async function leer(response: Response): Promise<{ error?: string; [clave: string]: unknown }> {
   try { return await response.json(); } catch { return { error: response.redirected ? "La sesión ha caducado. Vuelve a entrar." : `El servidor no ha respondido bien (HTTP ${response.status}). Prueba de nuevo.` }; }
 }
+// Días esperando en la tienda, contados por fecha de Madrid
+const diaMadrid = (fechaIso: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(fechaIso);
+function diasDesde(iso: string) {
+  const dias = Math.round((Date.parse(diaMadrid(new Date())) - Date.parse(diaMadrid(new Date(iso)))) / 86_400_000);
+  return dias <= 0 ? "hoy" : dias === 1 ? "1 día" : `${dias} días`;
+}
 const sinAcentos = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; email: string }) {
@@ -113,7 +119,7 @@ export function RecogidasPage({ modo, email }: { modo: "equipo" | "tienda"; emai
         </div>
         <p className="mt-1 text-sm text-zinc-500">Pedido del {fecha(item.fecha)}</p>
       </div>
-      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${ESTADO_CLASE[item.estado]}`}>{ETIQUETA_ESTADO[item.estado]}{item.estado === "recogido" && item.recogidoAt ? ` el ${fecha(item.recogidoAt)}` : ""}</span>
+      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${ESTADO_CLASE[item.estado]}`}>{ETIQUETA_ESTADO[item.estado]}{item.estado === "recogido" && item.recogidoAt ? ` el ${fecha(item.recogidoAt)}` : ""}{item.estado === "en_tienda" && item.listoAt ? ` desde el ${fecha(item.listoAt)} · ${diasDesde(item.listoAt)}` : ""}</span>
     </div>
     <div className="mt-4 grid gap-4 text-sm sm:grid-cols-3">
       <div><p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Cliente</p>

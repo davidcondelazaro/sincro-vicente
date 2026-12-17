@@ -13,6 +13,7 @@ import { estadoRecogida, seMuestra, type EstadoRecogida } from "@/lib/recogidas-
 
 export type Recogida = {
   id: string; pedido: string; fecha: string; estado: EstadoRecogida; recogidoAt: string | null;
+  listoAt: string | null; // desde cuándo está «Listo para recoger» (En tienda)
   tienda: string | null;
   cliente: { nombre: string | null; telefono: string | null; email: string | null };
   articulos: { titulo: string; cantidad: number; foto: string | null; url: string | null }[]; // url: ficha en la web (solo si está publicada)
@@ -22,7 +23,7 @@ export type Recogida = {
   seguimiento: { transportista: string | null; numero: string; url: string | null }[];
 };
 
-type FoShopify = { id: string; status: string; deliveryMethod: { methodType: string } | null; destination: { location: { id: string; name: string } | null } | null; assignedLocation: { location: { id: string; name: string } | null } | null };
+type FoShopify = { id: string; status: string; updatedAt?: string; deliveryMethod: { methodType: string } | null; destination: { location: { id: string; name: string } | null } | null; assignedLocation: { location: { id: string; name: string } | null } | null };
 type PedidoShopify = {
   id: string; name: string; createdAt: string; cancelledAt: string | null; email: string | null; phone: string | null;
   billingAddress: { name: string | null; phone: string | null } | null;
@@ -43,7 +44,7 @@ const esWeb = (url: string | null | undefined) => Boolean(url && /^https:\/\//i.
 const PEDIDOS = `query Recogidas { orders(first: 100, sortKey: CREATED_AT, reverse: true, query: "delivery_method:pick-up") { nodes {
   id name createdAt cancelledAt email phone billingAddress { name phone } customer { displayName }
   lineItems(first: 30) { nodes { title quantity image { url(transform: { maxWidth: 160, maxHeight: 160 }) } product { onlineStoreUrl } } }
-  fulfillmentOrders(first: 10) { nodes { id status deliveryMethod { methodType } destination { location { id name } } assignedLocation { location { id name } } } }
+  fulfillmentOrders(first: 10) { nodes { id status updatedAt deliveryMethod { methodType } destination { location { id name } } assignedLocation { location { id name } } } }
   fulfillments(first: 10) { status createdAt }
 } } }`;
 
@@ -76,6 +77,9 @@ export async function listarRecogidas(db: SupabaseClient): Promise<Recogida[]> {
     if (!seMuestra(estado)) return [];
     const exportado = mhd?.status === "exported" ? mhd : null;
     return [{
+      // Shopify no guarda cuándo se marcó «Listo para recoger»: es la última modificación del pedido de preparación, que
+      // después no cambia hasta que se recoge (coincide con los apuntes de mhd_sync_events, 17-12-2026)
+      listoAt: estado === "en_tienda" ? recogidas.find((item) => item.status === "IN_PROGRESS")?.updatedAt ?? null : null,
       id: pedido.id, pedido: pedido.name, fecha: pedido.createdAt, estado, recogidoAt,
       tienda: recogidas.find((item) => item.destination?.location)?.destination?.location?.name ?? null,
       cliente: {
